@@ -1,0 +1,32 @@
+# Flutter SDK (local copy — NEVER push to GitHub)
+/flutter/
+
+# Secrets & local environment files
+.env
+backend/.env
+backend/.env.local
+*.jks
+*.keystore
+chalo_go/android/key.properties
+chalo_go/android/app/google-services.json
+
+# Local SQLite database
+backend/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Dependencies & build outputs
+node_modules/
+chalo_go/build/
+chalo_go/.dart_tool/
+chalo_go/.flutter-plugins
+chalo_go/.flutter-plugins-dependencies
+chalo_go/android/.gradle/
+chalo_go/android/local.properties
+chalo_go/android/app/build/
+
+# IDE & OS files
+.DS_Store
+.idea/
+*.log

@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Chalo Go Backend API (Node + SQLite)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/backend/src/server.js",
+      "cwd": "${workspaceFolder}/backend",
+      "envFile": "${workspaceFolder}/backend/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Chalo Go Flutter App (Android)",
+      "request": "launch",
+      "type": "dart",
+      "cwd": "${workspaceFolder}/chalo_go",
+      "program": "${workspaceFolder}/chalo_go/lib/main.dart"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Run Backend + Flutter App Together",
+      "configurations": [
+        "Chalo Go Backend API (Node + SQLite)",
+        "Chalo Go Flutter App (Android)"
+      ]
+    }
+  ]
+}

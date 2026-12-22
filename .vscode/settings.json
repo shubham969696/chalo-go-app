@@ -1,0 +1,20 @@
+{
+  "dart.flutterSdkPath": "/Volumes/03 Raj Studio/chalo go app /flutter",
+  "dart.lineLength": 100,
+  "terminal.integrated.env.osx": {
+    "ANDROID_HOME": "/Users/jaimatadi/Library/Android/sdk",
+    "ANDROID_SDK_ROOT": "/Users/jaimatadi/Library/Android/sdk",
+    "JAVA_HOME": "/Applications/Android Studio.app/Contents/jbr/Contents/Home",
+    "PUB_CACHE": "/Volumes/03 Raj Studio/.pub-cache",
+    "GRADLE_USER_HOME": "/Volumes/03 Raj Studio/.gradle",
+    "TMPDIR": "/Volumes/03 Raj Studio/.tmp",
+    "PATH": "/Volumes/03 Raj Studio/chalo go app /flutter/bin:/Users/jaimatadi/Library/Android/sdk/platform-tools:/Users/jaimatadi/Library/Android/sdk/emulator:/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin:${env:PATH}"
+  },
+  "files.exclude": {
+    "**/.DS_Store": true,
+    "backend/data/*.sqlite-*": true
+  },
+  "editor.formatOnSave": true,
+  "chaloGo.backendUrl": "http://localhost:4000",
+  "chaloGo.androidEmulatorUrl": "http://10.0.2.2:4000"
+}

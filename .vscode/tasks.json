@@ -1,0 +1,52 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Connect Toolchain & Check Environment",
+      "type": "shell",
+      "command": "./scripts/connect_env.sh",
+      "problemMatcher": []
+    },
+    {
+      "label": "2. Seed Backend Database",
+      "type": "shell",
+      "command": "npm run seed",
+      "options": {
+        "cwd": "${workspaceFolder}/backend"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "3. Test Backend API",
+      "type": "shell",
+      "command": "npm test",
+      "options": {
+        "cwd": "${workspaceFolder}/backend"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "4. Start Backend API Server (:4000)",
+      "type": "shell",
+      "command": "npm start",
+      "options": {
+        "cwd": "${workspaceFolder}/backend"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "5. Launch Pixel 10 Android Emulator",
+      "type": "shell",
+      "command": "/Users/jaimatadi/Library/Android/sdk/emulator/emulator -avd Pixel_10",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "6. Build Android Release APK",
+      "type": "shell",
+      "command": "./scripts/build_apk.sh",
+      "problemMatcher": []
+    }
+  ]
+}

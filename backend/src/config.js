@@ -1,0 +1,87 @@
+'use strict';
+
+/**
+ * Central configuration for Chalo Go backend.
+ * Reads environment variables with safe pilot/development defaults.
+ * Example rates match blueprint v1.0 (22 Dec 2026) — NOT final legal/commercial rates.
+ */
+const path = require('node:path');
+
+module.exports = {
+  port: Number(process.env.PORT || 4000),
+  host: process.env.HOST || '0.0.0.0',
+  nodeEnv: process.env.NODE_ENV || 'development',
+  corsOrigin: process.env.CORS_ORIGIN || '*',
+  dbPath: process.env.DB_PATH || path.join(__dirname, '..', 'data', 'chalo_go.sqlite'),
+  // Auth mode: 'dev' (local/pilot OTP) | 'firebase' (real Firebase Phone Auth ID token)
+  authMode: process.env.AUTH_MODE || 'dev',
+  firebaseProjectId: process.env.FIREBASE_PROJECT_ID || '',
+  exposeDevOtp: process.env.EXPOSE_DEV_OTP !== 'false',
+  otpTtlMinutes: Number(process.env.OTP_TTL_MINUTES || 5),
+  otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS || 5),
+  sessionTtlDays: Number(process.env.SESSION_TTL_DAYS || 30),
+
+  // Route Matching defaults (PDF Section 5: 8-10 km initial search radius, configurable)
+  matching: {
+    maxPickupRadiusKm: Number(process.env.MAX_PICKUP_DETOUR_KM || 10),
+    maxDropRadiusKm: Number(process.env.MAX_DROP_DETOUR_KM || 10),
+    maxTotalDetourKm: Number(process.env.MAX_TOTAL_DETOUR_KM || 12),
+    maxTimeDiffMinutes: Number(process.env.MAX_TIME_DIFF_MINUTES || 90),
+    avgSpeedKmh: Number(process.env.AVG_ROAD_SPEED_KMH || 38),
+    roadFactor: 1.28, // Converts straight-line haversine distance to realistic road estimate
+  },
+
+  // Configurable Fare & Commission Rules (PDF Section 7: 10% example, not final)
+  fare: {
+    version: 'pilot-v1.0',
+    commissionRate: Number(process.env.DEFAULT_COMMISSION_RATE || 0.10),
+    gstRate: Number(process.env.GST_RATE || 0.00),
+    paymentGatewayFeeRate: Number(process.env.GATEWAY_FEE_RATE || 0.00),
+    ride: {
+      baseFare: 20,
+      perKmByVehicle: {
+        bike: 3.5,
+        auto: 5.5,
+        car: 6.5,
+        suv: 7.5,
+        van: 8.0,
+      },
+      perDetourKm: 4.0,
+      minFare: 30,
+      maxFare: 2500,
+    },
+    parcel: {
+      baseFare: 30,
+      perKm: 4.0,
+      perDetourKm: 4.5,
+      sizeAddon: {
+        small: 0,
+        medium: 25,
+        large: 60,
+        extra_large: 100,
+      },
+      perKgRate: 6.0,
+      fragileAddon: 20,
+      minFare: 40,
+      maxFare: 3000,
+    },
+  },
+
+  // Payment mode: 'mock' (local testing & pilot) | 'razorpay' (real Razorpay Orders + Webhook verified)
+  paymentMode: process.env.PAYMENT_MODE || 'mock',
+  razorpay: {
+    keyId: process.env.RAZORPAY_KEY_ID || '',
+    keySecret: process.env.RAZORPAY_KEY_SECRET || '',
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+  },
+
+  // Prohibited parcel items (PDF Section 6 & 13)
+  prohibitedItems: [
+    'weapons_explosives',
+    'illegal_drugs',
+    'flammable_chemicals',
+    'live_animals',
+    'cash_jewelry_uninsured',
+    'hazardous_bio_waste',
+  ],
+};

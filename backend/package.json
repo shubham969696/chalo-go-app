@@ -1,0 +1,16 @@
+{
+  "name": "chalo-go-backend",
+  "version": "1.0.0",
+  "description": "Chalo Go (चलो साथ, आगे बढ़ें!) — Ride Sharing & Parcel Delivery Backend API + SQLite DB",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "start:local": "node --env-file-if-exists=.env src/server.js",
+    "seed": "node src/seed.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "license": "MIT"
+}

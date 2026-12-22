@@ -1,0 +1,755 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/models.dart';
+import 'locations.dart';
+
+/// Unified Chalo Go API client + offline demo prototype fallback.
+/// - Connects to real Node.js + SQLite backend at `baseUrl` (default: Android emulator localhost http://10.0.2.2:4000).
+/// - If backend is unreachable or user enables Demo Mode, seamlessly executes in-memory mock workflow
+///   (matching blueprint Section 14 & 16 clickable prototype recommendation).
+class ApiService extends ChangeNotifier {
+  static const String _tokenKey = 'cg_auth_token';
+  static const String _langKey = 'cg_lang';
+  static const String _urlKey = 'cg_base_url';
+
+  static const String _envBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:4000',
+  );
+
+  String baseUrl = _envBaseUrl;
+  String? token;
+  String language = 'hi';
+  bool demoMode = false;
+  UserProfile? user;
+
+  // In-memory demo store for instant clickable prototype offline
+  final List<RideModel> _demoRides = [
+    const RideModel(
+      id: 'demo-ride-1',
+      driverName: 'राजेश वर्मा',
+      driverRating: 4.9,
+      driverVerified: true,
+      vehicleType: 'car',
+      vehicleModel: 'Maruti Swift Dzire',
+      originName: 'लखनऊ (चारबाग)',
+      destName: 'बाराबंकी (स्टेशन रोड)',
+      departureTime: 'आज, शाम 4:30 बजे',
+      availableSeats: 3,
+      totalSeats: 3,
+      distanceKm: 34.2,
+      suggestedFare: 200,
+      stops: ['चिनहट तिराहा', 'सफेदाबाद'],
+    ),
+    const RideModel(
+      id: 'demo-ride-2',
+      driverName: 'अमित मिश्रा',
+      driverRating: 4.7,
+      driverVerified: true,
+      vehicleType: 'suv',
+      vehicleModel: 'Hyundai Creta',
+      originName: 'लखनऊ (आलमबाग)',
+      destName: 'कानपुर (सेंट्रल)',
+      departureTime: 'आज, शाम 6:00 बजे',
+      availableSeats: 4,
+      totalSeats: 4,
+      distanceKm: 82.0,
+      suggestedFare: 520,
+      stops: ['बंथरा', 'उन्नाव बाईपास'],
+    ),
+  ];
+
+  final List<RideBookingModel> _demoRideBookings = [];
+  final List<ParcelModel> _demoParcels = [
+    const ParcelModel(
+      id: 'demo-pcl-1',
+      pickupName: 'चिनहट तिराहा',
+      dropName: 'बाराबंकी (स्टेशन रोड)',
+      parcelType: 'document',
+      size: 'small',
+      weightKg: 1.5,
+      isFragile: false,
+      description: 'जरूरी ऑफिस दस्तावेज़ (सील लिफ़ाफ़ा)',
+      totalAmount: 140,
+      commissionAmount: 14,
+      providerEarning: 126,
+      status: 'open',
+      paymentStatus: 'paid',
+      senderId: 'other-user',
+    ),
+  ];
+  final List<LedgerEntry> _demoLedger = [
+    const LedgerEntry(
+      id: 'led-1',
+      entryType: 'credit',
+      category: 'ride_earning',
+      amount: 180,
+      balanceAfter: 180,
+      description: 'राइड कमाई (लखनऊ → बाराबंकी)',
+      createdAt: '2026-12-22',
+    ),
+  ];
+  double _demoWallet = 180;
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    token = prefs.getString(_tokenKey);
+    language = prefs.getString(_langKey) ?? 'hi';
+    baseUrl = prefs.getString(_urlKey) ?? baseUrl;
+    if (token != null && !demoMode) {
+      try {
+        await fetchMe();
+      } catch (_) {
+        // Keep user logged out cleanly if unreachable/expired
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> setLanguage(String lang) async {
+    language = lang;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_langKey, lang);
+    notifyListeners();
+  }
+
+  Future<void> setServerUrl(String url) async {
+    baseUrl = url.trim().replaceAll(RegExp(r'/$'), '');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_urlKey, baseUrl);
+    notifyListeners();
+  }
+
+  void setDemoMode(bool value) {
+    demoMode = value;
+    notifyListeners();
+  }
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+    final res = await http
+        .post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
+        .timeout(const Duration(seconds: 6));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400 || data['ok'] == false) {
+      throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _put(String path, Map<String, dynamic> body) async {
+    final res = await http
+        .put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
+        .timeout(const Duration(seconds: 6));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400 || data['ok'] == false) {
+      throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _get(String path) async {
+    final res = await http
+        .get(Uri.parse('$baseUrl$path'), headers: _headers)
+        .timeout(const Duration(seconds: 6));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400 || data['ok'] == false) {
+      throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> checkServerHealth() async {
+    final uri = Uri.parse('$baseUrl/api/health');
+    final res = await http.get(uri).timeout(const Duration(seconds: 6));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || data['ok'] != true) {
+      throw Exception('Health check failed');
+    }
+    return data;
+  }
+
+  // ---------- AUTH ----------
+  Future<bool> firebaseLogin({required String idToken, String? name}) async {
+    final data = await _post('/api/auth/firebase-login', {
+      'idToken': idToken,
+      'name': name,
+      'language': language,
+    });
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    demoMode = false;
+    notifyListeners();
+    return data['isNewUser'] == true;
+  }
+
+  Future<String?> requestOtp(String phone) async {
+    if (demoMode) return '123456';
+    try {
+      final data = await _post('/api/auth/request-otp', {'phone': phone});
+      return data['devOtp']?.toString();
+    } catch (_) {
+      demoMode = true;
+      notifyListeners();
+      return '123456';
+    }
+  }
+
+  Future<bool> verifyOtp(String phone, String otp) async {
+    if (demoMode) {
+      token = 'demo-token';
+      user = UserProfile(
+        id: 'demo-me',
+        phone: '+91$phone',
+        name: null,
+        language: language,
+        termsAccepted: false,
+        walletBalance: _demoWallet,
+      );
+      notifyListeners();
+      return true; // isNewUser
+    }
+    final data = await _post('/api/auth/verify-otp', {'phone': phone, 'otp': otp});
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    notifyListeners();
+    return data['isNewUser'] == true;
+  }
+
+  Future<void> updateProfile({
+    required String name,
+    String? email,
+    required bool acceptTerms,
+  }) async {
+    if (demoMode) {
+      user = UserProfile(
+        id: user?.id ?? 'demo-me',
+        phone: user?.phone ?? '+919876543210',
+        name: name,
+        email: email,
+        language: language,
+        termsAccepted: acceptTerms,
+        walletBalance: _demoWallet,
+      );
+      notifyListeners();
+      return;
+    }
+    final data = await _put('/api/users/me', {
+      'name': name,
+      'email': email,
+      'language': language,
+      'acceptTerms': acceptTerms,
+    });
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    notifyListeners();
+  }
+
+  Future<void> fetchMe() async {
+    if (demoMode) return;
+    final data = await _get('/api/users/me');
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    try {
+      if (!demoMode && token != null) await _post('/api/auth/logout', {});
+    } catch (_) {}
+    token = null;
+    user = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    notifyListeners();
+  }
+
+  // ---------- FARE CALCULATOR ----------
+  static FareBreakdown localEstimateRide({
+    required double distanceKm,
+    double detourKm = 0,
+    String vehicleType = 'car',
+    int seats = 1,
+  }) {
+    final perKm = const {'bike': 3.5, 'auto': 5.5, 'car': 6.5, 'suv': 7.5, 'van': 8.0}[vehicleType] ?? 6.5;
+    const base = 20.0;
+    final distC = (distanceKm * perKm);
+    final detC = detourKm * 4.0;
+    final perSeat = max(30.0, min(2500.0, base + distC + detC));
+    final subtotal = seats == 1 ? perSeat : perSeat * (1 + (seats - 1) * 0.85);
+    final comm = double.parse((subtotal * 0.10).toStringAsFixed(2));
+    final earn = double.parse((subtotal - comm).toStringAsFixed(2));
+    return FareBreakdown(
+      serviceType: 'ride',
+      distanceKm: double.parse(distanceKm.toStringAsFixed(1)),
+      detourKm: double.parse(detourKm.toStringAsFixed(1)),
+      baseFare: base,
+      distanceCharge: double.parse(distC.toStringAsFixed(2)),
+      detourCharge: double.parse(detC.toStringAsFixed(2)),
+      commissionRate: 0.10,
+      commissionAmount: comm,
+      totalAmount: double.parse(subtotal.toStringAsFixed(2)),
+      providerEarning: earn,
+    );
+  }
+
+  static FareBreakdown localEstimateParcel({
+    required double distanceKm,
+    String size = 'small',
+    double weightKg = 1,
+    bool isFragile = false,
+  }) {
+    const base = 30.0;
+    final distC = distanceKm * 4.0;
+    final sizeC = const {'small': 0.0, 'medium': 25.0, 'large': 60.0, 'extra_large': 100.0}[size] ?? 0.0;
+    final weightC = max(0.0, weightKg - 1) * 6.0;
+    final fragileC = isFragile ? 20.0 : 0.0;
+    final subtotal = max(40.0, min(3000.0, base + distC + sizeC + weightC + fragileC));
+    final comm = double.parse((subtotal * 0.10).toStringAsFixed(2));
+    final earn = double.parse((subtotal - comm).toStringAsFixed(2));
+    return FareBreakdown(
+      serviceType: 'parcel',
+      distanceKm: double.parse(distanceKm.toStringAsFixed(1)),
+      baseFare: base,
+      distanceCharge: double.parse(distC.toStringAsFixed(2)),
+      sizeCharge: sizeC,
+      weightCharge: double.parse(weightC.toStringAsFixed(2)),
+      fragileCharge: fragileC,
+      commissionRate: 0.10,
+      commissionAmount: comm,
+      totalAmount: double.parse(subtotal.toStringAsFixed(2)),
+      providerEarning: earn,
+    );
+  }
+
+  static double estimateDistanceKm(PresetLocation a, PresetLocation b) {
+    const r = 6371.0;
+    final dLat = (b.lat - a.lat) * pi / 180;
+    final dLng = (b.lng - a.lng) * pi / 180;
+    final h = sin(dLat / 2) * sin(dLat / 2) +
+        cos(a.lat * pi / 180) * cos(b.lat * pi / 180) * sin(dLng / 2) * sin(dLng / 2);
+    return max(2.0, 2 * r * asin(sqrt(h)) * 1.28);
+  }
+
+  // ---------- RIDES ----------
+  Future<List<RideMatch>> searchRides({
+    required PresetLocation pickup,
+    required PresetLocation drop,
+    required int seats,
+    required double maxDetourKm,
+  }) async {
+    if (demoMode) {
+      final dist = estimateDistanceKm(pickup, drop);
+      return _demoRides
+          .where((r) => r.availableSeats >= seats)
+          .map((r) => RideMatch(
+                ride: r,
+                matchScore: r.originName.contains('चारबाग') && pickup.district == 'Lucknow' ? 91.5 : 78.0,
+                totalDetourKm: 2.1,
+                detourMin: 5,
+                fare: localEstimateRide(distanceKm: dist, detourKm: 2.1, vehicleType: r.vehicleType, seats: seats),
+              ))
+          .toList();
+    }
+    final data = await _post('/api/rides/search', {
+      'pickupLat': pickup.lat,
+      'pickupLng': pickup.lng,
+      'dropLat': drop.lat,
+      'dropLng': drop.lng,
+      'seats': seats,
+      'maxDetourKm': maxDetourKm,
+    });
+    return (data['matches'] as List)
+        .map((e) => RideMatch.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> offerRide({
+    required PresetLocation origin,
+    required PresetLocation dest,
+    required String vehicleType,
+    required int totalSeats,
+    required bool acceptsParcel,
+    String? notes,
+  }) async {
+    if (demoMode) {
+      final d = estimateDistanceKm(origin, dest);
+      final f = localEstimateRide(distanceKm: d, vehicleType: vehicleType);
+      _demoRides.insert(
+        0,
+        RideModel(
+          id: 'demo-ride-${DateTime.now().millisecondsSinceEpoch}',
+          driverName: user?.name ?? 'आप (Driver)',
+          driverRating: 5.0,
+          driverVerified: true,
+          vehicleType: vehicleType,
+          vehicleModel: vehicleType.toUpperCase(),
+          originName: origin.name,
+          destName: dest.name,
+          departureTime: 'आज, अगले 2 घंटे में',
+          availableSeats: totalSeats,
+          totalSeats: totalSeats,
+          distanceKm: double.parse(d.toStringAsFixed(1)),
+          suggestedFare: f.totalAmount,
+          acceptsParcel: acceptsParcel,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
+    await _post('/api/rides', {
+      'originName': origin.name,
+      'originLat': origin.lat,
+      'originLng': origin.lng,
+      'destName': dest.name,
+      'destLat': dest.lat,
+      'destLng': dest.lng,
+      'vehicleType': vehicleType,
+      'totalSeats': totalSeats,
+      'acceptsParcel': acceptsParcel,
+      'notes': notes,
+      'departureTime': DateTime.now().add(const Duration(hours: 2)).toIso8601String(),
+    });
+  }
+
+  Future<RideBookingModel> bookRide({
+    required RideMatch match,
+    required PresetLocation pickup,
+    required PresetLocation drop,
+    required int seats,
+  }) async {
+    if (demoMode) {
+      final b = RideBookingModel(
+        id: 'demo-bk-${DateTime.now().millisecondsSinceEpoch}',
+        rideId: match.ride.id,
+        pickupName: pickup.name,
+        dropName: drop.name,
+        seatsRequested: seats,
+        totalAmount: match.fare.totalAmount,
+        commissionAmount: match.fare.commissionAmount,
+        providerEarning: match.fare.providerEarning,
+        status: 'confirmed',
+        paymentStatus: 'paid',
+        startOtp: '${1000 + Random().nextInt(9000)}',
+        driverName: match.ride.driverName,
+        riderName: user?.name ?? 'आप',
+        driverId: 'demo-driver',
+        riderId: user?.id ?? 'demo-me',
+      );
+      _demoRideBookings.insert(0, b);
+      notifyListeners();
+      return b;
+    }
+    final data = await _post('/api/rides/${match.ride.id}/book', {
+      'pickupName': pickup.name,
+      'pickupLat': pickup.lat,
+      'pickupLng': pickup.lng,
+      'dropName': drop.name,
+      'dropLat': drop.lat,
+      'dropLng': drop.lng,
+      'seats': seats,
+    });
+    return RideBookingModel.fromJson((data['booking'] as Map).cast<String, dynamic>());
+  }
+
+  Future<List<RideBookingModel>> fetchRideBookings() async {
+    if (demoMode) return _demoRideBookings;
+    final data = await _get('/api/ride-bookings');
+    return (data['bookings'] as List)
+        .map((e) => RideBookingModel.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> rideBookingAction(String id, String action, {Map<String, dynamic>? body}) async {
+    if (demoMode) {
+      final idx = _demoRideBookings.indexWhere((b) => b.id == id);
+      if (idx >= 0) {
+        final old = _demoRideBookings[idx];
+        final nextStatus = action == 'accept'
+            ? 'payment_pending'
+            : action == 'start'
+                ? 'in_progress'
+                : action == 'complete'
+                    ? 'completed'
+                    : 'cancelled';
+        _demoRideBookings[idx] = RideBookingModel(
+          id: old.id,
+          rideId: old.rideId,
+          pickupName: old.pickupName,
+          dropName: old.dropName,
+          seatsRequested: old.seatsRequested,
+          totalAmount: old.totalAmount,
+          commissionAmount: old.commissionAmount,
+          providerEarning: old.providerEarning,
+          status: nextStatus,
+          paymentStatus: old.paymentStatus,
+          startOtp: old.startOtp,
+          driverName: old.driverName,
+          riderName: old.riderName,
+          driverId: old.driverId,
+          riderId: old.riderId,
+        );
+      }
+      notifyListeners();
+      return;
+    }
+    await _post('/api/ride-bookings/$id/$action', body ?? {});
+  }
+
+  // ---------- PARCELS ----------
+  Future<ParcelModel> createParcel({
+    required PresetLocation pickup,
+    required PresetLocation drop,
+    required String receiverName,
+    required String receiverPhone,
+    required String parcelType,
+    required String size,
+    required double weightKg,
+    required bool isFragile,
+    required String description,
+    required bool prohibitedConfirmed,
+  }) async {
+    if (demoMode) {
+      final d = estimateDistanceKm(pickup, drop);
+      final f = localEstimateParcel(distanceKm: d, size: size, weightKg: weightKg, isFragile: isFragile);
+      final p = ParcelModel(
+        id: 'demo-pcl-${DateTime.now().millisecondsSinceEpoch}',
+        pickupName: pickup.name,
+        dropName: drop.name,
+        parcelType: parcelType,
+        size: size,
+        weightKg: weightKg,
+        isFragile: isFragile,
+        description: description,
+        totalAmount: f.totalAmount,
+        commissionAmount: f.commissionAmount,
+        providerEarning: f.providerEarning,
+        status: 'open',
+        paymentStatus: 'unpaid',
+        pickupOtp: '${1000 + Random().nextInt(9000)}',
+        deliveryOtp: '${1000 + Random().nextInt(9000)}',
+        senderId: user?.id ?? 'demo-me',
+      );
+      _demoParcels.insert(0, p);
+      notifyListeners();
+      return p;
+    }
+    final data = await _post('/api/parcels', {
+      'pickupName': pickup.name,
+      'pickupLat': pickup.lat,
+      'pickupLng': pickup.lng,
+      'dropName': drop.name,
+      'dropLat': drop.lat,
+      'dropLng': drop.lng,
+      'receiverName': receiverName,
+      'receiverPhone': receiverPhone,
+      'parcelType': parcelType,
+      'size': size,
+      'weightKg': weightKg,
+      'isFragile': isFragile,
+      'description': description,
+      'prohibitedConfirmed': prohibitedConfirmed,
+    });
+    return ParcelModel.fromJson((data['parcel'] as Map).cast<String, dynamic>());
+  }
+
+  Future<List<ParcelModel>> fetchParcels({bool mine = false}) async {
+    if (demoMode) {
+      if (mine) return _demoParcels;
+      return _demoParcels.where((p) => p.status == 'open' || p.status == 'pickup_pending' || p.status == 'in_transit').toList();
+    }
+    final data = await _get(mine ? '/api/parcels?mine=true' : '/api/parcels');
+    return (data['parcels'] as List)
+        .map((e) => ParcelModel.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> parcelAction(String id, String action, {Map<String, dynamic>? body}) async {
+    if (demoMode) {
+      final idx = _demoParcels.indexWhere((p) => p.id == id);
+      if (idx >= 0) {
+        final o = _demoParcels[idx];
+        final next = action == 'accept'
+            ? 'pickup_pending'
+            : action == 'pickup'
+                ? 'in_transit'
+                : 'delivered';
+        _demoParcels[idx] = ParcelModel(
+          id: o.id,
+          pickupName: o.pickupName,
+          dropName: o.dropName,
+          parcelType: o.parcelType,
+          size: o.size,
+          weightKg: o.weightKg,
+          isFragile: o.isFragile,
+          description: o.description,
+          totalAmount: o.totalAmount,
+          commissionAmount: o.commissionAmount,
+          providerEarning: o.providerEarning,
+          status: next,
+          paymentStatus: o.paymentStatus,
+          pickupOtp: o.pickupOtp,
+          deliveryOtp: o.deliveryOtp,
+          senderId: o.senderId,
+          carrierId: action == 'accept' ? (user?.id ?? 'demo-me') : o.carrierId,
+        );
+        if (next == 'delivered') {
+          _demoWallet += o.providerEarning;
+          _demoLedger.insert(
+            0,
+            LedgerEntry(
+              id: 'led-${DateTime.now().millisecondsSinceEpoch}',
+              entryType: 'credit',
+              category: 'parcel_earning',
+              amount: o.providerEarning,
+              balanceAfter: _demoWallet,
+              description: 'पार्सल कमाई (${o.pickupName} → ${o.dropName})',
+              createdAt: '2026-12-22',
+            ),
+          );
+        }
+      }
+      notifyListeners();
+      return;
+    }
+    await _post('/api/parcels/$id/$action', body ?? {});
+  }
+
+  // ---------- PAYMENTS & WALLET ----------
+  Future<void> payBooking({
+    required String bookingType,
+    required String bookingId,
+    String method = 'upi',
+  }) async {
+    if (demoMode) {
+      if (bookingType == 'ride') {
+        final i = _demoRideBookings.indexWhere((b) => b.id == bookingId);
+        if (i >= 0) {
+          final b = _demoRideBookings[i];
+          _demoRideBookings[i] = RideBookingModel(
+            id: b.id,
+            rideId: b.rideId,
+            pickupName: b.pickupName,
+            dropName: b.dropName,
+            seatsRequested: b.seatsRequested,
+            totalAmount: b.totalAmount,
+            commissionAmount: b.commissionAmount,
+            providerEarning: b.providerEarning,
+            status: 'confirmed',
+            paymentStatus: 'paid',
+            startOtp: b.startOtp,
+            driverName: b.driverName,
+            riderName: b.riderName,
+            driverId: b.driverId,
+            riderId: b.riderId,
+          );
+        }
+      }
+      notifyListeners();
+      return;
+    }
+    await _post('/api/payments/pay', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+      'method': method,
+    });
+  }
+
+  Future<Map<String, dynamic>> createRazorpayOrder({
+    required String bookingType,
+    required String bookingId,
+  }) async {
+    return _post('/api/payments/razorpay/order', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+    });
+  }
+
+  Future<Map<String, dynamic>> verifyRazorpayPayment({
+    required String bookingType,
+    required String bookingId,
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
+    String method = 'upi',
+  }) async {
+    return _post('/api/payments/razorpay/verify', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+      'razorpayOrderId': razorpayOrderId,
+      'razorpayPaymentId': razorpayPaymentId,
+      'razorpaySignature': razorpaySignature,
+      'method': method,
+    });
+  }
+
+  Future<Map<String, dynamic>> fetchWallet() async {
+    if (demoMode) {
+      return {
+        'balance': _demoWallet,
+        'summary': {
+          'totalEarnings': _demoLedger
+              .where((e) => e.entryType == 'credit')
+              .fold<double>(0, (s, e) => s + e.amount),
+          'totalPayouts': 0.0,
+          'totalRefunds': 0.0,
+        },
+        'ledger': _demoLedger,
+      };
+    }
+    final data = await _get('/api/wallet');
+    return {
+      'balance': (data['balance'] as num?)?.toDouble() ?? 0.0,
+      'summary': (data['summary'] as Map?)?.cast<String, dynamic>() ?? {},
+      'ledger': (data['ledger'] as List)
+          .map((e) => LedgerEntry.fromJson((e as Map).cast<String, dynamic>()))
+          .toList(),
+    };
+  }
+
+  Future<void> requestPayout(double amount, String upiId) async {
+    if (demoMode) {
+      if (amount > _demoWallet) throw Exception('वॉलेट में पर्याप्त राशि नहीं है।');
+      _demoWallet -= amount;
+      _demoLedger.insert(
+        0,
+        LedgerEntry(
+          id: 'led-${DateTime.now().millisecondsSinceEpoch}',
+          entryType: 'debit',
+          category: 'payout',
+          amount: amount,
+          balanceAfter: _demoWallet,
+          description: 'UPI निकासी ($upiId)',
+          createdAt: '2026-12-22',
+        ),
+      );
+      notifyListeners();
+      return;
+    }
+    await _post('/api/wallet/payout', {'amount': amount, 'upiId': upiId});
+  }
+
+  Future<void> registerVehicle(String type, String model, String regNo, int seats) async {
+    if (demoMode) return;
+    await _post('/api/vehicles', {
+      'vehicleType': type,
+      'brandModel': model,
+      'registrationNumber': regNo,
+      'seatCapacity': seats,
+    });
+  }
+
+  Future<void> submitKycDoc(String docType, String docNumber) async {
+    if (demoMode) return;
+    await _post('/api/users/documents', {'docType': docType, 'docNumber': docNumber});
+  }
+}

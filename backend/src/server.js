@@ -1,0 +1,128 @@
+'use strict';
+
+const http = require('node:http');
+const { URL } = require('node:url');
+const config = require('./config');
+const { getDb } = require('./db');
+const { HttpError, sendJson, readRawBody } = require('./utils/http');
+const { handleAuthRoutes } = require('./routes/auth');
+const { handleRideRoutes } = require('./routes/rides');
+const { handleParcelRoutes } = require('./routes/parcels');
+const { handlePaymentRoutes } = require('./routes/payments');
+
+async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
+  const url = new URL(urlPath || '/', `http://${headers.host || 'localhost'}`);
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+  const upperMethod = (method || 'GET').toUpperCase();
+
+  // Health & readiness check (Render.com healthCheckPath)
+  if (upperMethod === 'GET' && (pathname === '/' || pathname === '/api/health')) {
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        service: 'Chalo Go API (चलो साथ, आगे बढ़ें!)',
+        version: '1.0.0',
+        env: config.nodeEnv,
+        authMode: config.authMode,
+        firebaseConfigured: Boolean(config.firebaseProjectId),
+        paymentMode: config.paymentMode,
+        razorpayConfigured: Boolean(config.razorpay.keyId && config.razorpay.keySecret),
+        fareVersion: config.fare.version,
+        timestamp: new Date().toISOString(),
+      },
+    };
+  }
+
+  const req = { method: upperMethod, headers };
+  const ctx = { db, method: upperMethod, pathname, req, body, rawBody, url };
+
+  const result =
+    (await handleAuthRoutes(ctx)) ||
+    (await handleRideRoutes(ctx)) ||
+    (await handleParcelRoutes(ctx)) ||
+    (await handlePaymentRoutes(ctx));
+
+  if (!result) {
+    throw new HttpError(404, `Route not found: ${upperMethod} ${pathname}`, 'not_found');
+  }
+
+  return result;
+}
+
+function createAppServer(customDb = null) {
+  const db = customDb || getDb();
+
+  return http.createServer(async (req, res) => {
+    // Handle CORS preflight
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': config.corsOrigin,
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Razorpay-Signature',
+      });
+      res.end();
+      return;
+    }
+
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      let rawBody = '';
+      let body = {};
+      if (['POST', 'PUT', 'PATCH'].includes(method)) {
+        rawBody = await readRawBody(req);
+        if (rawBody.trim()) {
+          try {
+            body = JSON.parse(rawBody);
+          } catch {
+            throw new HttpError(400, 'Invalid JSON body', 'invalid_json');
+          }
+        }
+      }
+      const result = await dispatchRequest(db, {
+        method,
+        urlPath: req.url || '/',
+        headers: req.headers,
+        body,
+        rawBody,
+      });
+      sendJson(res, result.status, result.payload, config.corsOrigin);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        sendJson(res, err.status, {
+          ok: false,
+          error: { code: err.code, message: err.message, details: err.details },
+        }, config.corsOrigin);
+        return;
+      }
+      console.error('[Chalo Go API Error]', err);
+      sendJson(res, 500, {
+        ok: false,
+        error: { code: 'internal_error', message: 'सर्वर में त्रुटि आई। कृपया पुनः प्रयास करें।' },
+      }, config.corsOrigin);
+    }
+  });
+}
+
+if (require.main === module) {
+  const server = createAppServer();
+  server.listen(config.port, config.host, () => {
+    console.log(`✅ Chalo Go API running at http://${config.host}:${config.port} (${config.nodeEnv})`);
+    console.log(`   Database: ${config.dbPath}`);
+    console.log(`   Auth Mode: ${config.authMode} (Dev OTP exposed: ${config.exposeDevOtp})`);
+    console.log(`   Payment Mode: ${config.paymentMode} (Razorpay ready: ${Boolean(config.razorpay.keyId && config.razorpay.keySecret)})`);
+  });
+
+  // Graceful shutdown for Render.com zero-downtime deploys
+  const shutdown = (signal) => {
+    console.log(`\n${signal} received — shutting down Chalo Go API gracefully...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 8000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+module.exports = { createAppServer, dispatchRequest };

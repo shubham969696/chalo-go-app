@@ -56,28 +56,78 @@ async function handleMapsRoutes({ method, pathname, url }) {
     const biasLng = Number(url.searchParams.get('lng'));
 
     if (apiKey) {
-      const params = new URLSearchParams({
-        input: q,
-        components: 'country:in',
-        language: 'hi',
-        key: apiKey,
-      });
-      if (Number.isFinite(biasLat) && Number.isFinite(biasLng)) {
-        params.set('location', `${biasLat},${biasLng}`);
-        params.set('radius', '100000');
+      // 1) Places API (New) — required for projects enabled after Oct 2026
+      try {
+        const body = {
+          input: q,
+          includedRegionCodes: ['in'],
+          languageCode: 'hi',
+        };
+        if (Number.isFinite(biasLat) && Number.isFinite(biasLng)) {
+          body.locationBias = {
+            circle: {
+              center: { latitude: biasLat, longitude: biasLng },
+              radius: 50000,
+            },
+          };
+        }
+        const newRes = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (newRes.ok) {
+          const newData = await newRes.json();
+          const suggestions = (newData.suggestions || [])
+            .map((s) => s.placePrediction)
+            .filter(Boolean);
+          if (suggestions.length) {
+            const predictions = suggestions.map((p) => ({
+              placeId: p.placeId,
+              name: p.structuredFormat?.mainText?.text || p.text?.text || q,
+              address: p.text?.text || p.structuredFormat?.mainText?.text || q,
+              provider: 'google',
+            }));
+            return { status: 200, payload: { ok: true, provider: 'google', predictions } };
+          }
+        }
+      } catch (_) {
+        // Try legacy fallback below
       }
-      const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`, {
-        signal: AbortSignal.timeout(8000),
-      });
-      const data = await res.json();
-      if (data.status === 'OK' || data.status === 'ZERO_RESULTS') {
-        const predictions = (data.predictions || []).map((p) => ({
-          placeId: p.place_id,
-          name: p.structured_formatting?.main_text || p.description,
-          address: p.description,
-          provider: 'google',
-        }));
-        return { status: 200, payload: { ok: true, provider: 'google', predictions } };
+
+      // 2) Places API (Legacy) fallback
+      try {
+        const params = new URLSearchParams({
+          input: q,
+          components: 'country:in',
+          language: 'hi',
+          key: apiKey,
+        });
+        if (Number.isFinite(biasLat) && Number.isFinite(biasLng)) {
+          params.set('location', `${biasLat},${biasLng}`);
+          params.set('radius', '50000');
+        }
+        const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = await res.json();
+        if (data.status === 'OK' || data.status === 'ZERO_RESULTS') {
+          const predictions = (data.predictions || []).map((p) => ({
+            placeId: p.place_id,
+            name: p.structured_formatting?.main_text || p.description,
+            address: p.description,
+            provider: 'google',
+          }));
+          if (predictions.length || data.status === 'ZERO_RESULTS') {
+            return { status: 200, payload: { ok: true, provider: 'google', predictions } };
+          }
+        }
+      } catch (_) {
+        // Fall through to OSM Nominatim
       }
     }
 
@@ -115,6 +165,38 @@ async function handleMapsRoutes({ method, pathname, url }) {
     if (!apiKey) {
       throw new HttpError(503, 'GOOGLE_MAPS_API_KEY सेट नहीं है।', 'google_maps_not_configured');
     }
+    // 1) Places API (New) Details
+    try {
+      const newRes = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=hi`, {
+        headers: {
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask': 'id,displayName,formattedAddress,location',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (newRes.ok) {
+        const place = await newRes.json();
+        if (place.location && Number.isFinite(place.location.latitude) && Number.isFinite(place.location.longitude)) {
+          return {
+            status: 200,
+            payload: {
+              ok: true,
+              provider: 'google',
+              place: {
+                name: place.displayName?.text || place.formattedAddress,
+                address: place.formattedAddress || place.displayName?.text,
+                lat: place.location.latitude,
+                lng: place.location.longitude,
+              },
+            },
+          };
+        }
+      }
+    } catch (_) {
+      // Try legacy fallback below
+    }
+
+    // 2) Places API (Legacy) Details fallback
     const params = new URLSearchParams({
       place_id: placeId,
       fields: 'name,formatted_address,geometry',
@@ -236,30 +318,74 @@ async function handleMapsRoutes({ method, pathname, url }) {
     }
 
     if (apiKey) {
-      const params = new URLSearchParams({
-        origin: `${fromLat},${fromLng}`,
-        destination: `${toLat},${toLng}`,
-        mode: 'driving',
-        language: 'hi',
-        key: apiKey,
-      });
-      const res = await fetch(`https://maps.googleapis.com/maps/api/directions/json?${params}`, {
-        signal: AbortSignal.timeout(9000),
-      });
-      const data = await res.json();
-      if (data.status === 'OK' && data.routes?.length) {
-        const leg = data.routes[0].legs[0];
-        const poly = data.routes[0].overview_polyline?.points || '';
-        return {
-          status: 200,
-          payload: {
-            ok: true,
-            provider: 'google',
-            distanceKm: round2(leg.distance.value / 1000),
-            durationMin: Math.max(1, Math.round(leg.duration.value / 60)),
-            polyline: poly ? decodePolyline(poly) : [{ lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }],
+      // 1) Routes API v2 — required for projects enabled after Oct 2026
+      try {
+        const routeRes = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
           },
-        };
+          body: JSON.stringify({
+            origin: { location: { latLng: { latitude: fromLat, longitude: fromLng } } },
+            destination: { location: { latLng: { latitude: toLat, longitude: toLng } } },
+            travelMode: 'DRIVE',
+            languageCode: 'hi',
+          }),
+          signal: AbortSignal.timeout(9000),
+        });
+        if (routeRes.ok) {
+          const rData = await routeRes.json();
+          const route = rData.routes?.[0];
+          if (route && Number.isFinite(route.distanceMeters)) {
+            const secs = parseInt(String(route.duration || '0'), 10) || 0;
+            const poly = route.polyline?.encodedPolyline || '';
+            return {
+              status: 200,
+              payload: {
+                ok: true,
+                provider: 'google',
+                distanceKm: round2(route.distanceMeters / 1000),
+                durationMin: Math.max(1, Math.round(secs / 60)),
+                polyline: poly ? decodePolyline(poly) : [{ lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }],
+              },
+            };
+          }
+        }
+      } catch (_) {
+        // Try legacy fallback below
+      }
+
+      // 2) Directions API (Legacy) fallback
+      try {
+        const params = new URLSearchParams({
+          origin: `${fromLat},${fromLng}`,
+          destination: `${toLat},${toLng}`,
+          mode: 'driving',
+          language: 'hi',
+          key: apiKey,
+        });
+        const res = await fetch(`https://maps.googleapis.com/maps/api/directions/json?${params}`, {
+          signal: AbortSignal.timeout(9000),
+        });
+        const data = await res.json();
+        if (data.status === 'OK' && data.routes?.length) {
+          const leg = data.routes[0].legs[0];
+          const poly = data.routes[0].overview_polyline?.points || '';
+          return {
+            status: 200,
+            payload: {
+              ok: true,
+              provider: 'google',
+              distanceKm: round2(leg.distance.value / 1000),
+              durationMin: Math.max(1, Math.round(leg.duration.value / 60)),
+              polyline: poly ? decodePolyline(poly) : [{ lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }],
+            },
+          };
+        }
+      } catch (_) {
+        // Fall through to OSRM
       }
     }
 

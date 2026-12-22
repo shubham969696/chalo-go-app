@@ -340,6 +340,23 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
                               ),
+                              trailing: item.distanceKm != null
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.softGreen,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${item.distanceKm!.toStringAsFixed(item.distanceKm! >= 10 ? 0 : 1)} km',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.primaryGreen,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
                               onTap: () => _selectSuggestion(item),
                             );
                           },

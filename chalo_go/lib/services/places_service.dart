@@ -27,6 +27,7 @@ class PlaceSuggestion {
   final String address;
   final double? lat;
   final double? lng;
+  final double? distanceKm;
   final String provider; // google | osm
 
   const PlaceSuggestion({
@@ -35,6 +36,7 @@ class PlaceSuggestion {
     required this.address,
     this.lat,
     this.lng,
+    this.distanceKm,
     this.provider = 'osm',
   });
 }
@@ -90,6 +92,7 @@ class PlacesService {
               address: m['address']?.toString() ?? m['name']?.toString() ?? q,
               lat: (m['lat'] as num?)?.toDouble(),
               lng: (m['lng'] as num?)?.toDouble(),
+              distanceKm: (m['distanceKm'] as num?)?.toDouble(),
               provider: m['provider']?.toString() ?? 'google',
             );
           }).toList();
@@ -97,36 +100,56 @@ class PlacesService {
       } catch (_) {}
     }
 
-    // 2. Direct OpenStreetMap Nominatim fallback (India scoped)
+    // 2. Direct OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
     try {
-      final uri = Uri.parse('https://nominatim.openstreetmap.org/search').replace(
-        queryParameters: {
-          'q': q,
-          'format': 'jsonv2',
-          'countrycodes': 'in',
-          'limit': '8',
-          'addressdetails': '1',
-        },
-      );
+      final hasBias = biasLat != null && biasLng != null;
+      final qp = <String, String>{
+        'q': q,
+        'format': 'jsonv2',
+        'countrycodes': 'in',
+        'limit': '15',
+        'addressdetails': '1',
+        'accept-language': 'en',
+        if (hasBias) 'viewbox': '${biasLng - 1.0},${biasLat + 1.0},${biasLng + 1.0},${biasLat - 1.0}',
+        if (hasBias) 'bounded': '0',
+      };
+      final uri = Uri.parse('https://nominatim.openstreetmap.org/search').replace(queryParameters: qp);
       final res = await http
           .get(uri, headers: {'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)'})
           .timeout(const Duration(seconds: 7));
       if (res.statusCode == 200) {
         final list = (jsonDecode(res.body) as List?) ?? [];
-        return list.map((item) {
+        final seen = <String>{};
+        final items = <PlaceSuggestion>[];
+        for (final item in list) {
           final m = (item as Map).cast<String, dynamic>();
+          final lat = double.tryParse(m['lat']?.toString() ?? '');
+          final lng = double.tryParse(m['lon']?.toString() ?? '');
+          if (lat == null || lng == null) continue;
           final display = m['display_name']?.toString() ?? q;
-          return PlaceSuggestion(
+          final name = (m['name']?.toString().isNotEmpty == true)
+              ? m['name'].toString().trim()
+              : display.split(',').first.trim();
+          final key = '${name.toLowerCase()}|${lat.toStringAsFixed(2)}|${lng.toStringAsFixed(2)}';
+          if (!seen.add(key)) continue;
+          items.add(PlaceSuggestion(
             placeId: 'osm:${m['place_id']}',
-            name: (m['name']?.toString().isNotEmpty == true)
-                ? m['name'].toString()
-                : display.split(',').first.trim(),
+            name: name,
             address: display,
-            lat: double.tryParse(m['lat']?.toString() ?? ''),
-            lng: double.tryParse(m['lon']?.toString() ?? ''),
+            lat: lat,
+            lng: lng,
+            distanceKm: hasBias
+                ? double.parse(LocationService.estimateRoadKm(LatLng(biasLat, biasLng), LatLng(lat, lng)).toStringAsFixed(1))
+                : null,
             provider: 'osm',
-          );
-        }).toList();
+          ));
+        }
+        if (hasBias) {
+          final origin = LatLng(biasLat, biasLng);
+          items.sort((a, b) => LocationService.estimateRoadKm(origin, LatLng(a.lat!, a.lng!))
+              .compareTo(LocationService.estimateRoadKm(origin, LatLng(b.lat!, b.lng!))));
+        }
+        return items.take(8).toList();
       }
     } catch (_) {}
     return [];

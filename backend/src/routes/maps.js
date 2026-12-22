@@ -131,14 +131,22 @@ async function handleMapsRoutes({ method, pathname, url }) {
       }
     }
 
-    // Free OpenStreetMap Nominatim fallback (India scoped)
+    // Free OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
     const nParams = new URLSearchParams({
       q,
       format: 'jsonv2',
       countrycodes: 'in',
-      limit: '8',
+      limit: '15',
       addressdetails: '1',
+      'accept-language': 'en',
     });
+    const hasBias = Number.isFinite(biasLat) && Number.isFinite(biasLng);
+    if (hasBias) {
+      const dLat = 1.0;
+      const dLng = 1.0;
+      nParams.set('viewbox', `${biasLng - dLng},${biasLat + dLat},${biasLng + dLng},${biasLat - dLat}`);
+      nParams.set('bounded', '0');
+    }
     const res = await fetch(`https://nominatim.openstreetmap.org/search?${nParams}`, {
       headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
       signal: AbortSignal.timeout(8000),
@@ -147,14 +155,34 @@ async function handleMapsRoutes({ method, pathname, url }) {
       return { status: 200, payload: { ok: true, provider: 'osm', predictions: [] } };
     }
     const list = await res.json();
-    const predictions = (Array.isArray(list) ? list : []).map((item) => ({
-      placeId: `osm:${item.place_id}`,
-      name: item.name || String(item.display_name || '').split(',')[0].trim(),
-      address: item.display_name || item.name || q,
-      lat: Number(item.lat),
-      lng: Number(item.lon),
-      provider: 'osm',
-    }));
+    const seen = new Set();
+    let predictions = [];
+    for (const item of Array.isArray(list) ? list : []) {
+      const lat = Number(item.lat);
+      const lng = Number(item.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const name = (item.name || String(item.display_name || '').split(',')[0] || q).trim();
+      const addr = String(item.display_name || name).trim();
+      const dedupeKey = `${name.toLowerCase()}|${lat.toFixed(2)}|${lng.toFixed(2)}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      const pred = {
+        placeId: `osm:${item.place_id}`,
+        name,
+        address: addr,
+        lat,
+        lng,
+        provider: 'osm',
+      };
+      if (hasBias) {
+        pred.distanceKm = round2(haversineKm(biasLat, biasLng, lat, lng));
+      }
+      predictions.push(pred);
+    }
+    if (hasBias) {
+      predictions.sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0));
+    }
+    predictions = predictions.slice(0, 8);
     return { status: 200, payload: { ok: true, provider: 'osm', predictions } };
   }
 

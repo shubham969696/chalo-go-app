@@ -38,6 +38,13 @@ function decodePolyline(encoded) {
   return points;
 }
 
+function parseCoord(url, key) {
+  const raw = url.searchParams.get(key);
+  if (raw === null || raw.trim() === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 /**
  * Server-side Google Maps proxy endpoints (Blueprint Section 11: API keys stay on server!).
  * Automatically uses official Google Maps APIs when GOOGLE_MAPS_API_KEY is set on Render;
@@ -52,8 +59,9 @@ async function handleMapsRoutes({ method, pathname, url }) {
     if (q.length < 2) {
       return { status: 200, payload: { ok: true, provider: apiKey ? 'google' : 'osm', predictions: [] } };
     }
-    const biasLat = Number(url.searchParams.get('lat'));
-    const biasLng = Number(url.searchParams.get('lng'));
+    const biasLat = parseCoord(url, 'lat');
+    const biasLng = parseCoord(url, 'lng');
+    const hasBias = biasLat !== null && biasLng !== null;
 
     if (apiKey) {
       // 1) Places API (New) — required for projects enabled after Oct 2026
@@ -63,7 +71,7 @@ async function handleMapsRoutes({ method, pathname, url }) {
           includedRegionCodes: ['in'],
           languageCode: 'hi',
         };
-        if (Number.isFinite(biasLat) && Number.isFinite(biasLng)) {
+        if (hasBias) {
           body.locationBias = {
             circle: {
               center: { latitude: biasLat, longitude: biasLng },
@@ -107,7 +115,7 @@ async function handleMapsRoutes({ method, pathname, url }) {
           language: 'hi',
           key: apiKey,
         });
-        if (Number.isFinite(biasLat) && Number.isFinite(biasLng)) {
+        if (hasBias) {
           params.set('location', `${biasLat},${biasLng}`);
           params.set('radius', '50000');
         }
@@ -132,29 +140,33 @@ async function handleMapsRoutes({ method, pathname, url }) {
     }
 
     // Free OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
-    const nParams = new URLSearchParams({
-      q,
-      format: 'jsonv2',
-      countrycodes: 'in',
-      limit: '15',
-      addressdetails: '1',
-      'accept-language': 'en',
-    });
-    const hasBias = Number.isFinite(biasLat) && Number.isFinite(biasLng);
-    if (hasBias) {
-      const dLat = 1.0;
-      const dLng = 1.0;
-      nParams.set('viewbox', `${biasLng - dLng},${biasLat + dLat},${biasLng + dLng},${biasLat - dLat}`);
-      nParams.set('bounded', '0');
-    }
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?${nParams}`, {
-      headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) {
+    let list = [];
+    try {
+      const nParams = new URLSearchParams({
+        q,
+        format: 'jsonv2',
+        countrycodes: 'in',
+        limit: '15',
+        addressdetails: '1',
+        'accept-language': 'en',
+      });
+      if (hasBias) {
+        const dLat = 1.0;
+        const dLng = 1.0;
+        nParams.set('viewbox', `${biasLng - dLng},${biasLat + dLat},${biasLng + dLng},${biasLat - dLat}`);
+        nParams.set('bounded', '0');
+      }
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?${nParams}`, {
+        headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        return { status: 200, payload: { ok: true, provider: 'osm', predictions: [] } };
+      }
+      list = await res.json();
+    } catch (_) {
       return { status: 200, payload: { ok: true, provider: 'osm', predictions: [] } };
     }
-    const list = await res.json();
     const seen = new Set();
     let predictions = [];
     for (const item of Array.isArray(list) ? list : []) {
@@ -255,9 +267,9 @@ async function handleMapsRoutes({ method, pathname, url }) {
 
   // GET /api/maps/reverse?lat=...&lng=...
   if (method === 'GET' && pathname === '/api/maps/reverse') {
-    const lat = Number(url.searchParams.get('lat'));
-    const lng = Number(url.searchParams.get('lng'));
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    const lat = parseCoord(url, 'lat');
+    const lng = parseCoord(url, 'lng');
+    if (lat === null || lng === null) {
       throw new HttpError(400, 'सही lat और lng आवश्यक हैं।', 'invalid_coordinates');
     }
 
@@ -291,33 +303,38 @@ async function handleMapsRoutes({ method, pathname, url }) {
     }
 
     // Free OpenStreetMap Nominatim reverse geocoding fallback
-    const nParams = new URLSearchParams({
-      lat: String(lat),
-      lon: String(lng),
-      format: 'jsonv2',
-    });
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${nParams}`, {
-      headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const item = await res.json();
-      const addr = item.address || {};
-      const shortName =
-        addr.suburb || addr.village || addr.town || addr.city_district || addr.city || addr.county || item.name || 'वर्तमान लोकेशन';
-      return {
-        status: 200,
-        payload: {
-          ok: true,
-          provider: 'osm',
-          place: {
-            name: shortName,
-            address: item.display_name || shortName,
-            lat,
-            lng,
+    try {
+      const nParams = new URLSearchParams({
+        lat: String(lat),
+        lon: String(lng),
+        format: 'jsonv2',
+        'accept-language': 'en',
+      });
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${nParams}`, {
+        headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const item = await res.json();
+        const addr = item.address || {};
+        const shortName =
+          addr.suburb || addr.village || addr.town || addr.city_district || addr.city || addr.county || item.name || 'वर्तमान लोकेशन';
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            provider: 'osm',
+            place: {
+              name: shortName,
+              address: item.display_name || shortName,
+              lat,
+              lng,
+            },
           },
-        },
-      };
+        };
+      }
+    } catch (_) {
+      // Fall through to coordinate fallback
     }
 
     return {
@@ -337,11 +354,11 @@ async function handleMapsRoutes({ method, pathname, url }) {
 
   // GET /api/maps/distance?fromLat=..&fromLng=..&toLat=..&toLng=..
   if (method === 'GET' && pathname === '/api/maps/distance') {
-    const fromLat = Number(url.searchParams.get('fromLat'));
-    const fromLng = Number(url.searchParams.get('fromLng'));
-    const toLat = Number(url.searchParams.get('toLat'));
-    const toLng = Number(url.searchParams.get('toLng'));
-    if (![fromLat, fromLng, toLat, toLng].every(Number.isFinite)) {
+    const fromLat = parseCoord(url, 'fromLat');
+    const fromLng = parseCoord(url, 'fromLng');
+    const toLat = parseCoord(url, 'toLat');
+    const toLng = parseCoord(url, 'toLng');
+    if (fromLat === null || fromLng === null || toLat === null || toLng === null) {
       throw new HttpError(400, 'सही from/to निर्देशांक आवश्यक हैं।', 'invalid_coordinates');
     }
 

@@ -25,6 +25,18 @@ test('Health endpoint reports googleMapsConfigured boolean without leaking key',
   }
 });
 
+test('Maps reverse rejects missing coordinates instead of treating null as 0,0', async () => {
+  const db = createDatabase(':memory:');
+  try {
+    await assert.rejects(
+      () => dispatchRequest(db, { method: 'GET', urlPath: '/api/maps/reverse' }),
+      (err) => err && err.status === 400 && err.code === 'invalid_coordinates',
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test('Maps autocomplete returns empty list safely for short query', async () => {
   const db = createDatabase(':memory:');
   try {

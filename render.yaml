@@ -38,6 +38,20 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      # Google Maps Platform API Key (kept strictly on server — NEVER put in APK!)
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      # In-App Auto-Update metadata (optional; configure when publishing a new APK)
+      - key: APP_LATEST_VERSION
+        sync: false
+      - key: APP_LATEST_BUILD
+        sync: false
+      - key: APP_FORCE_UPDATE
+        sync: false
+      - key: APP_APK_URL
+        sync: false
+      - key: APP_RELEASE_NOTES
+        sync: false
       - key: DEFAULT_COMMISSION_RATE
         value: "0.10"
       - key: GST_RATE

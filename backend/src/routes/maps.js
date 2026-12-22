@@ -1,0 +1,308 @@
+'use strict';
+
+const config = require('../config');
+const { haversineKm, estimateDurationMin, round2 } = require('../utils/geo');
+const { HttpError } = require('../utils/http');
+
+/**
+ * Decodes Google Directions encoded polyline string into [{ lat, lng }, ...].
+ */
+function decodePolyline(encoded) {
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    shift = 0;
+    result = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return points;
+}
+
+/**
+ * Server-side Google Maps proxy endpoints (Blueprint Section 11: API keys stay on server!).
+ * Automatically uses official Google Maps APIs when GOOGLE_MAPS_API_KEY is set on Render;
+ * falls back cleanly to free OpenStreetMap Nominatim + OSRM so search & routing work immediately.
+ */
+async function handleMapsRoutes({ method, pathname, url }) {
+  const apiKey = config.googleMapsApiKey;
+
+  // GET /api/maps/autocomplete?q=...&lat=...&lng=...
+  if (method === 'GET' && pathname === '/api/maps/autocomplete') {
+    const q = String(url.searchParams.get('q') || '').trim();
+    if (q.length < 2) {
+      return { status: 200, payload: { ok: true, provider: apiKey ? 'google' : 'osm', predictions: [] } };
+    }
+    const biasLat = Number(url.searchParams.get('lat'));
+    const biasLng = Number(url.searchParams.get('lng'));
+
+    if (apiKey) {
+      const params = new URLSearchParams({
+        input: q,
+        components: 'country:in',
+        language: 'hi',
+        key: apiKey,
+      });
+      if (Number.isFinite(biasLat) && Number.isFinite(biasLng)) {
+        params.set('location', `${biasLat},${biasLng}`);
+        params.set('radius', '100000');
+      }
+      const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = await res.json();
+      if (data.status === 'OK' || data.status === 'ZERO_RESULTS') {
+        const predictions = (data.predictions || []).map((p) => ({
+          placeId: p.place_id,
+          name: p.structured_formatting?.main_text || p.description,
+          address: p.description,
+          provider: 'google',
+        }));
+        return { status: 200, payload: { ok: true, provider: 'google', predictions } };
+      }
+    }
+
+    // Free OpenStreetMap Nominatim fallback (India scoped)
+    const nParams = new URLSearchParams({
+      q,
+      format: 'jsonv2',
+      countrycodes: 'in',
+      limit: '8',
+      addressdetails: '1',
+    });
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?${nParams}`, {
+      headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      return { status: 200, payload: { ok: true, provider: 'osm', predictions: [] } };
+    }
+    const list = await res.json();
+    const predictions = (Array.isArray(list) ? list : []).map((item) => ({
+      placeId: `osm:${item.place_id}`,
+      name: item.name || String(item.display_name || '').split(',')[0].trim(),
+      address: item.display_name || item.name || q,
+      lat: Number(item.lat),
+      lng: Number(item.lon),
+      provider: 'osm',
+    }));
+    return { status: 200, payload: { ok: true, provider: 'osm', predictions } };
+  }
+
+  // GET /api/maps/place?placeId=...
+  if (method === 'GET' && pathname === '/api/maps/place') {
+    const placeId = String(url.searchParams.get('placeId') || '').trim();
+    if (!placeId) throw new HttpError(400, 'placeId आवश्यक है।', 'missing_place_id');
+    if (!apiKey) {
+      throw new HttpError(503, 'GOOGLE_MAPS_API_KEY सेट नहीं है।', 'google_maps_not_configured');
+    }
+    const params = new URLSearchParams({
+      place_id: placeId,
+      fields: 'name,formatted_address,geometry',
+      language: 'hi',
+      key: apiKey,
+    });
+    const res = await fetch(`https://maps.googleapis.com/maps/api/place/details/json?${params}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await res.json();
+    if (data.status !== 'OK' || !data.result?.geometry?.location) {
+      throw new HttpError(404, 'स्थान का विवरण नहीं मिला।', 'place_not_found');
+    }
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        provider: 'google',
+        place: {
+          name: data.result.name || data.result.formatted_address,
+          address: data.result.formatted_address || data.result.name,
+          lat: data.result.geometry.location.lat,
+          lng: data.result.geometry.location.lng,
+        },
+      },
+    };
+  }
+
+  // GET /api/maps/reverse?lat=...&lng=...
+  if (method === 'GET' && pathname === '/api/maps/reverse') {
+    const lat = Number(url.searchParams.get('lat'));
+    const lng = Number(url.searchParams.get('lng'));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new HttpError(400, 'सही lat और lng आवश्यक हैं।', 'invalid_coordinates');
+    }
+
+    if (apiKey) {
+      const params = new URLSearchParams({
+        latlng: `${lat},${lng}`,
+        language: 'hi',
+        key: apiKey,
+      });
+      const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${params}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = await res.json();
+      if (data.status === 'OK' && data.results?.length) {
+        const first = data.results[0];
+        const shortName = first.address_components?.[0]?.short_name || first.formatted_address;
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            provider: 'google',
+            place: {
+              name: shortName,
+              address: first.formatted_address,
+              lat,
+              lng,
+            },
+          },
+        };
+      }
+    }
+
+    // Free OpenStreetMap Nominatim reverse geocoding fallback
+    const nParams = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      format: 'jsonv2',
+    });
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${nParams}`, {
+      headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const item = await res.json();
+      const addr = item.address || {};
+      const shortName =
+        addr.suburb || addr.village || addr.town || addr.city_district || addr.city || addr.county || item.name || 'वर्तमान लोकेशन';
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          provider: 'osm',
+          place: {
+            name: shortName,
+            address: item.display_name || shortName,
+            lat,
+            lng,
+          },
+        },
+      };
+    }
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        provider: 'gps',
+        place: {
+          name: 'वर्तमान लोकेशन',
+          address: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+          lat,
+          lng,
+        },
+      },
+    };
+  }
+
+  // GET /api/maps/distance?fromLat=..&fromLng=..&toLat=..&toLng=..
+  if (method === 'GET' && pathname === '/api/maps/distance') {
+    const fromLat = Number(url.searchParams.get('fromLat'));
+    const fromLng = Number(url.searchParams.get('fromLng'));
+    const toLat = Number(url.searchParams.get('toLat'));
+    const toLng = Number(url.searchParams.get('toLng'));
+    if (![fromLat, fromLng, toLat, toLng].every(Number.isFinite)) {
+      throw new HttpError(400, 'सही from/to निर्देशांक आवश्यक हैं।', 'invalid_coordinates');
+    }
+
+    if (apiKey) {
+      const params = new URLSearchParams({
+        origin: `${fromLat},${fromLng}`,
+        destination: `${toLat},${toLng}`,
+        mode: 'driving',
+        language: 'hi',
+        key: apiKey,
+      });
+      const res = await fetch(`https://maps.googleapis.com/maps/api/directions/json?${params}`, {
+        signal: AbortSignal.timeout(9000),
+      });
+      const data = await res.json();
+      if (data.status === 'OK' && data.routes?.length) {
+        const leg = data.routes[0].legs[0];
+        const poly = data.routes[0].overview_polyline?.points || '';
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            provider: 'google',
+            distanceKm: round2(leg.distance.value / 1000),
+            durationMin: Math.max(1, Math.round(leg.duration.value / 60)),
+            polyline: poly ? decodePolyline(poly) : [{ lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }],
+          },
+        };
+      }
+    }
+
+    // Free OSRM real road distance & route fallback
+    try {
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
+      const res = await fetch(osrmUrl, { signal: AbortSignal.timeout(8000) });
+      if (res.ok) {
+        const data = await res.json();
+        const route = data.routes?.[0];
+        if (route) {
+          const coords = (route.geometry?.coordinates || []).map((c) => ({ lat: c[1], lng: c[0] }));
+          return {
+            status: 200,
+            payload: {
+              ok: true,
+              provider: 'osrm',
+              distanceKm: round2(route.distance / 1000),
+              durationMin: Math.max(1, Math.round(route.duration / 60)),
+              polyline: coords,
+            },
+          };
+        }
+      }
+    } catch (_) {
+      // Fallback to haversine road estimate
+    }
+
+    const straight = haversineKm(fromLat, fromLng, toLat, toLng);
+    const roadKm = round2(straight * 1.28);
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        provider: 'estimate',
+        distanceKm: roadKm,
+        durationMin: estimateDurationMin(roadKm),
+        polyline: [{ lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }],
+      },
+    };
+  }
+
+  return null;
+}
+
+module.exports = { handleMapsRoutes, decodePolyline };

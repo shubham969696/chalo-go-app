@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/razorpay_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/figma_widgets.dart';
+import 'live_map_screen.dart';
 
+/// Exact Figma Bookings screen (`2:194`: `01 / बुकिंग` -> `मेरी बुकिंग`).
+/// Fully wired to live Razorpay Checkout + ride/parcel status actions.
 class BookingsScreen extends StatefulWidget {
   final ApiService api;
   const BookingsScreen({super.key, required this.api});
@@ -16,11 +22,20 @@ class _BookingsScreenState extends State<BookingsScreen> {
   List<RideBookingModel> _rides = [];
   List<ParcelModel> _parcels = [];
   bool _loading = true;
+  String _filter = 'upcoming';
+  late final RazorpayCheckoutService _rzp;
 
   @override
   void initState() {
     super.initState();
+    _rzp = RazorpayCheckoutService(widget.api);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _rzp.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -34,168 +49,348 @@ class _BookingsScreenState extends State<BookingsScreen> {
       });
     } catch (_) {
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  bool _matchesFilter(String status) {
+    switch (_filter) {
+      case 'active':
+        return ['in_progress', 'picked_up', 'in_transit'].contains(status);
+      case 'completed':
+        return ['completed', 'delivered'].contains(status);
+      case 'cancelled':
+        return ['cancelled', 'expired'].contains(status);
+      default:
+        return ['open', 'matched', 'requested', 'accepted', 'payment_pending', 'confirmed', 'pickup_pending'].contains(status);
     }
   }
 
   Future<void> _pay(String type, String id) async {
-    try {
-      await widget.api.payBooking(bookingType: type, bookingId: id, method: 'upi');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('मॉक UPI भुगतान सत्यापित और पूरा हुआ!')),
-      );
-      _load();
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    if (widget.api.demoMode) {
+      try {
+        await widget.api.payBooking(bookingType: type, bookingId: id, method: 'upi');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('डेमो UPI भुगतान पूरा हुआ!')));
+        _load();
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+      return;
     }
+
+    await _rzp.startPayment(
+      bookingType: type,
+      bookingId: id,
+      description: type == 'parcel' ? 'ChaloGo पार्सल भुगतान' : 'ChaloGo राइड भुगतान',
+      onSuccess: (msg) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), backgroundColor: AppTheme.primaryGreen));
+        _load();
+      },
+      onError: (err) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err), backgroundColor: AppTheme.danger));
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(s.navBookings),
-          actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
-          bottom: TabBar(
-            indicatorColor: Colors.white,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            tabs: [
-              Tab(text: s.isHi ? 'राइड बुकिंग (${_rides.length})' : 'Rides (${_rides.length})'),
-              Tab(text: s.isHi ? 'पार्सल (${_parcels.length})' : 'Parcels (${_parcels.length})'),
+    final rides = _rides.where((b) => _matchesFilter(b.status)).toList();
+    final parcels = _parcels.where((p) => _matchesFilter(p.status)).toList();
+
+    final filters = [
+      (key: 'upcoming', label: s.isHi ? 'आने वाली' : 'Upcoming'),
+      (key: 'active', label: s.isHi ? 'चल रही' : 'Active'),
+      (key: 'completed', label: s.isHi ? 'पूरी' : 'Done'),
+      (key: 'cancelled', label: s.isHi ? 'रद्द' : 'Cancelled'),
+    ];
+
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FigmaTopBar(
+                eyebrow: s.isHi ? '01  /  बुकिंग' : '01  /  Bookings',
+                trailing: IconButton(icon: const Icon(Icons.refresh_rounded, color: AppTheme.textDark), onPressed: _load),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                s.isHi ? 'मेरी बुकिंग' : 'My Bookings',
+                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                s.isHi ? 'राइड और पार्सल की स्थिति एक जगह।' : 'All ride & parcel statuses in one place.',
+                style: const TextStyle(fontSize: 14, color: AppTheme.textMuted),
+              ),
+              const SizedBox(height: 14),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: filters.map((f) {
+                    final active = _filter == f.key;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: InkWell(
+                        onTap: () => setState(() => _filter = f.key),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: active ? AppTheme.primaryGreen : AppTheme.softGreen,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            f.label,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: active ? Colors.white : AppTheme.textDark,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+                    : (rides.isEmpty && parcels.isEmpty)
+                        ? Center(
+                            child: FigmaInfoBanner(
+                              icon: Icons.format_list_bulleted_rounded,
+                              text: s.isHi ? 'इस श्रेणी में अभी कोई बुकिंग नहीं है।' : 'No bookings in this category yet.',
+                            ),
+                          )
+                        : ListView(
+                            children: [
+                              ...rides.map((b) {
+                                final isDriver = widget.api.user?.id == b.driverId;
+                                final pendingPay = b.paymentStatus != 'paid' && !isDriver && b.status != 'cancelled';
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(15),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: AppTheme.cardBorder),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      FigmaPill(
+                                        label: pendingPay ? (s.isHi ? 'भुगतान बाकी' : 'Payment due') : s.statusLabel(b.status),
+                                        background: pendingPay ? AppTheme.warningBg : AppTheme.softGreen,
+                                        foreground: pendingPay ? AppTheme.warningText : AppTheme.textDark,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            width: 42,
+                                            height: 42,
+                                            decoration: BoxDecoration(color: AppTheme.softGreen, borderRadius: BorderRadius.circular(12)),
+                                            child: const Icon(Icons.directions_car_filled_rounded, size: 20, color: AppTheme.textDark),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text('${s.isHi ? "राइड" : "Ride"} · ₹${b.totalAmount.toStringAsFixed(0)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                                                Text('${b.pickupName} → ${b.dropName}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                                              ],
+                                            ),
+                                          ),
+                                          const Icon(Icons.arrow_forward_rounded, size: 17, color: AppTheme.textMuted),
+                                        ],
+                                      ),
+                                      if (b.startOtp != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: Text('Start OTP: ${b.startOtp}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.primaryGreen)),
+                                        ),
+                                      if (pendingPay || (isDriver && b.status == 'requested') || (b.status != 'cancelled' && b.status != 'completed'))
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 10),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                                            children: [
+                                              OutlinedButton.icon(
+                                                style: OutlinedButton.styleFrom(
+                                                  minimumSize: const Size(double.infinity, 42),
+                                                ),
+                                                onPressed: () {
+                                                  final pLat = b.pickupLat ?? 26.8318;
+                                                  final pLng = b.pickupLng ?? 80.9191;
+                                                  final dLat = b.dropLat ?? 26.9277;
+                                                  final dLng = b.dropLng ?? 81.1835;
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) => LiveMapScreen(
+                                                        api: widget.api,
+                                                        bookingType: 'ride',
+                                                        bookingId: b.id,
+                                                        pickupName: b.pickupName,
+                                                        pickup: LatLng(pLat, pLng),
+                                                        dropName: b.dropName,
+                                                        drop: LatLng(dLat, dLng),
+                                                        isProvider: isDriver,
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                                icon: const Icon(Icons.navigation_rounded, size: 16),
+                                                label: Text(s.isHi ? 'लाइव मैप पर ट्रैक करें' : 'Track on Live Map'),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Row(
+                                                children: [
+                                              if (pendingPay)
+                                                Expanded(
+                                                  child: FigmaPrimaryButton(
+                                                    label: s.isHi ? 'Razorpay से भुगतान' : 'Pay with Razorpay',
+                                                    onPressed: () => _pay('ride', b.id),
+                                                  ),
+                                                ),
+                                              if (isDriver && b.status == 'requested')
+                                                Expanded(
+                                                  child: FigmaPrimaryButton(
+                                                    label: s.isHi ? 'स्वीकार करें' : 'Accept',
+                                                    onPressed: () async {
+                                                      await widget.api.rideBookingAction(b.id, 'accept');
+                                                      _load();
+                                                    },
+                                                  ),
+                                                ),
+                                              if (b.status != 'cancelled' && b.status != 'completed') ...[
+                                                const SizedBox(width: 8),
+                                                TextButton(
+                                                  onPressed: () async {
+                                                    await widget.api.rideBookingAction(b.id, 'cancel');
+                                                    _load();
+                                                  },
+                                                  child: Text(s.isHi ? 'रद्द' : 'Cancel', style: const TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700)),
+                                                ),
+                                              ],
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                              ...parcels.map((p) {
+                                final pendingPay = p.paymentStatus != 'paid' && widget.api.user?.id == p.senderId;
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(15),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: AppTheme.cardBorder),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      FigmaPill(
+                                        label: p.status == 'open' ? (s.isHi ? 'मैच खोज रहे हैं' : 'Finding match') : s.statusLabel(p.status),
+                                        background: AppTheme.warningBg,
+                                        foreground: AppTheme.warningText,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            width: 42,
+                                            height: 42,
+                                            decoration: BoxDecoration(color: AppTheme.softGreen, borderRadius: BorderRadius.circular(12)),
+                                            child: const Icon(Icons.inventory_2_outlined, size: 20, color: AppTheme.textDark),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text('${s.isHi ? "पार्सल" : "Parcel"} · ₹${p.totalAmount.toStringAsFixed(0)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                                                Text('${p.pickupName} → ${p.dropName}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                                              ],
+                                            ),
+                                          ),
+                                          const Icon(Icons.arrow_forward_rounded, size: 17, color: AppTheme.textMuted),
+                                        ],
+                                      ),
+                                      if (p.pickupOtp != null || p.deliveryOtp != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: Text(
+                                            'Pickup OTP: ${p.pickupOtp ?? "—"}   ·   Delivery OTP: ${p.deliveryOtp ?? "—"}',
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryGreen),
+                                          ),
+                                        ),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 10),
+                                        child: OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            minimumSize: const Size(double.infinity, 42),
+                                          ),
+                                          onPressed: () {
+                                            final pLat = p.pickupLat ?? 26.8780;
+                                            final pLng = p.pickupLng ?? 81.0315;
+                                            final dLat = p.dropLat ?? 26.9277;
+                                            final dLng = p.dropLng ?? 81.1835;
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => LiveMapScreen(
+                                                  api: widget.api,
+                                                  bookingType: 'parcel',
+                                                  bookingId: p.id,
+                                                  pickupName: p.pickupName,
+                                                  pickup: LatLng(pLat, pLng),
+                                                  dropName: p.dropName,
+                                                  drop: LatLng(dLat, dLng),
+                                                  isProvider: widget.api.user?.id == p.carrierId,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(Icons.navigation_rounded, size: 16),
+                                          label: Text(s.isHi ? 'पार्सल लाइव ट्रैक करें' : 'Track Parcel Live'),
+                                        ),
+                                      ),
+                                      if (pendingPay)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: FigmaPrimaryButton(
+                                            label: s.isHi ? 'पार्सल भुगतान करें' : 'Pay Parcel',
+                                            onPressed: () => _pay('parcel', p.id),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+              ),
             ],
           ),
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
-                children: [
-                  _rides.isEmpty
-                      ? Center(child: Text(s.isHi ? 'अभी कोई राइड बुकिंग नहीं है।' : 'No ride bookings yet.'))
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _rides.length,
-                          itemBuilder: (_, i) {
-                            final b = _rides[i];
-                            final isDriver = widget.api.user?.id == b.driverId;
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Chip(
-                                          label: Text(s.statusLabel(b.status), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                                          backgroundColor: AppTheme.softGreen,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        Text('₹${b.totalAmount.toStringAsFixed(0)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.primaryGreen)),
-                                      ],
-                                    ),
-                                    Text('${b.pickupName} → ${b.dropName}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    Text(
-                                      '${b.seatsRequested} सीट • ${s.isHi ? "भुगतान" : "Payment"}: ${b.paymentStatus}',
-                                      style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                                    ),
-                                    if (b.startOtp != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text('Start OTP: ${b.startOtp}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.saffron)),
-                                      ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        if (b.paymentStatus != 'paid' && !isDriver && b.status != 'cancelled')
-                                          Expanded(
-                                            child: ElevatedButton(
-                                              onPressed: () => _pay('ride', b.id),
-                                              child: Text(s.isHi ? 'UPI भुगतान करें' : 'Pay Now (UPI)'),
-                                            ),
-                                          ),
-                                        if (isDriver && b.status == 'requested')
-                                          Expanded(
-                                            child: ElevatedButton(
-                                              onPressed: () async {
-                                                await widget.api.rideBookingAction(b.id, 'accept');
-                                                _load();
-                                              },
-                                              child: Text(s.isHi ? 'स्वीकार करें' : 'Accept'),
-                                            ),
-                                          ),
-                                        if (b.status != 'cancelled' && b.status != 'completed') ...[
-                                          const SizedBox(width: 8),
-                                          TextButton(
-                                            onPressed: () async {
-                                              await widget.api.rideBookingAction(b.id, 'cancel');
-                                              _load();
-                                            },
-                                            child: Text(s.isHi ? 'रद्द करें' : 'Cancel', style: const TextStyle(color: AppTheme.danger)),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                  _parcels.isEmpty
-                      ? Center(child: Text(s.isHi ? 'अभी कोई पार्सल रिकॉर्ड नहीं है।' : 'No parcels yet.'))
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _parcels.length,
-                          itemBuilder: (_, i) {
-                            final p = _parcels[i];
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Chip(
-                                          label: Text(s.statusLabel(p.status), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                                          backgroundColor: AppTheme.softSaffron,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        Text('₹${p.totalAmount.toStringAsFixed(0)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.saffron)),
-                                      ],
-                                    ),
-                                    Text('${p.pickupName} → ${p.dropName}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    Text('${p.size.toUpperCase()} • ${p.weightKg} kg • ${p.paymentStatus}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                                    if (p.pickupOtp != null || p.deliveryOtp != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text(
-                                          'Pickup OTP: ${p.pickupOtp ?? "—"}   |   Delivery OTP: ${p.deliveryOtp ?? "—"}',
-                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryGreen),
-                                        ),
-                                      ),
-                                    if (p.paymentStatus != 'paid' && widget.api.user?.id == p.senderId) ...[
-                                      const SizedBox(height: 8),
-                                      ElevatedButton(
-                                        style: ElevatedButton.styleFrom(backgroundColor: AppTheme.saffron),
-                                        onPressed: () => _pay('parcel', p.id),
-                                        child: Text(s.isHi ? 'पार्सल भुगतान करें' : 'Pay Parcel'),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ],
-              ),
       ),
     );
   }

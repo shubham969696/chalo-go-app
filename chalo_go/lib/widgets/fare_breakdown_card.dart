@@ -28,9 +28,9 @@ class FareBreakdownCard extends StatelessWidget {
           Text(
             value,
             style: TextStyle(
-              fontSize: bold ? 15 : 13,
+              fontSize: bold ? 16 : 13,
               fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-              color: color ?? (bold ? AppTheme.primaryGreen : AppTheme.textDark),
+              color: color ?? (bold ? AppTheme.textDark : AppTheme.textDark),
             ),
           ),
         ],
@@ -42,10 +42,10 @@ class FareBreakdownCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pct = (fare.commissionRate * 100).round();
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: AppTheme.softGreen.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(14),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.cardBorder),
       ),
       child: Column(
@@ -55,17 +55,28 @@ class FareBreakdownCard extends StatelessWidget {
           _row('${s.distanceCharge} (${fare.distanceKm} km)', '₹${fare.distanceCharge.toStringAsFixed(0)}'),
           if (fare.detourCharge > 0)
             _row('${s.detourCharge} (${fare.detourKm} km)', '₹${fare.detourCharge.toStringAsFixed(0)}'),
-          if (fare.sizeCharge > 0) _row(s.isHi ? 'आकार शुल्क' : 'Size Charge', '₹${fare.sizeCharge.toStringAsFixed(0)}'),
-          if (fare.weightCharge > 0) _row(s.isHi ? 'वज़न शुल्क' : 'Weight Charge', '₹${fare.weightCharge.toStringAsFixed(0)}'),
-          if (fare.fragileCharge > 0) _row(s.isHi ? 'नाज़ुक हैंडलिंग' : 'Fragile Handling', '₹${fare.fragileCharge.toStringAsFixed(0)}'),
-          const Divider(height: 16),
+          if (fare.sizeCharge > 0)
+            _row(s.isHi ? 'आकार शुल्क' : 'Size Charge', '₹${fare.sizeCharge.toStringAsFixed(0)}'),
+          if (fare.weightCharge > 0)
+            _row(s.isHi ? 'वज़न शुल्क' : 'Weight Charge', '₹${fare.weightCharge.toStringAsFixed(0)}'),
+          if (fare.fragileCharge > 0)
+            _row(s.isHi ? 'नाज़ुक हैंडलिंग' : 'Fragile Handling', '₹${fare.fragileCharge.toStringAsFixed(0)}'),
+          const Divider(height: 18, color: AppTheme.cardBorder),
           _row(s.totalPayable, '₹${fare.totalAmount.toStringAsFixed(0)}', bold: true),
           _row('${s.platformCommission} ($pct%)', '₹${fare.commissionAmount.toStringAsFixed(0)}', color: AppTheme.saffron),
           _row(s.providerEarning, '₹${fare.providerEarning.toStringAsFixed(0)}', color: AppTheme.emerald),
-          const SizedBox(height: 6),
-          Text(
-            s.pilotDisclaimer,
-            style: const TextStyle(fontSize: 11, color: AppTheme.textMuted, fontStyle: FontStyle.italic),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: AppTheme.softGreen,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              s.pilotDisclaimer,
+              style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+            ),
           ),
         ],
       ),

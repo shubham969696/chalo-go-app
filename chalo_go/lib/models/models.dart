@@ -185,7 +185,11 @@ class RideBookingModel {
   final String id;
   final String rideId;
   final String pickupName;
+  final double? pickupLat;
+  final double? pickupLng;
   final String dropName;
+  final double? dropLat;
+  final double? dropLng;
   final int seatsRequested;
   final double totalAmount;
   final double commissionAmount;
@@ -202,7 +206,11 @@ class RideBookingModel {
     required this.id,
     required this.rideId,
     required this.pickupName,
+    this.pickupLat,
+    this.pickupLng,
     required this.dropName,
+    this.dropLat,
+    this.dropLng,
     required this.seatsRequested,
     required this.totalAmount,
     required this.commissionAmount,
@@ -223,7 +231,11 @@ class RideBookingModel {
       id: j['id']?.toString() ?? '',
       rideId: j['rideId']?.toString() ?? '',
       pickupName: j['pickupName']?.toString() ?? '',
+      pickupLat: (j['pickupLat'] as num?)?.toDouble(),
+      pickupLng: (j['pickupLng'] as num?)?.toDouble(),
       dropName: j['dropName']?.toString() ?? '',
+      dropLat: (j['dropLat'] as num?)?.toDouble(),
+      dropLng: (j['dropLng'] as num?)?.toDouble(),
       seatsRequested: (j['seatsRequested'] as num?)?.toInt() ?? 1,
       totalAmount: (j['totalAmount'] as num?)?.toDouble() ?? 0,
       commissionAmount: (j['commissionAmount'] as num?)?.toDouble() ?? 0,
@@ -242,7 +254,11 @@ class RideBookingModel {
 class ParcelModel {
   final String id;
   final String pickupName;
+  final double? pickupLat;
+  final double? pickupLng;
   final String dropName;
+  final double? dropLat;
+  final double? dropLng;
   final String parcelType;
   final String size;
   final double weightKg;
@@ -261,7 +277,11 @@ class ParcelModel {
   const ParcelModel({
     required this.id,
     required this.pickupName,
+    this.pickupLat,
+    this.pickupLng,
     required this.dropName,
+    this.dropLat,
+    this.dropLng,
     required this.parcelType,
     required this.size,
     required this.weightKg,
@@ -284,7 +304,11 @@ class ParcelModel {
     return ParcelModel(
       id: j['id']?.toString() ?? '',
       pickupName: j['pickupName']?.toString() ?? '',
+      pickupLat: (j['pickupLat'] as num?)?.toDouble(),
+      pickupLng: (j['pickupLng'] as num?)?.toDouble(),
       dropName: j['dropName']?.toString() ?? '',
+      dropLat: (j['dropLat'] as num?)?.toDouble(),
+      dropLng: (j['dropLng'] as num?)?.toDouble(),
       parcelType: j['parcelType']?.toString() ?? 'other',
       size: j['size']?.toString() ?? 'small',
       weightKg: (j['weightKg'] as num?)?.toDouble() ?? 1.0,

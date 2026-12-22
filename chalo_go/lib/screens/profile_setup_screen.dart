@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/figma_widgets.dart';
 
 class ProfileSetupScreen extends StatefulWidget {
   final ApiService api;
@@ -58,85 +59,111 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
     return Scaffold(
-      appBar: AppBar(title: Text(s.isHi ? 'प्रोफाइल पूरा करें' : 'Complete Your Profile')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.isHi ? 'एक अकाउंट, सभी सेवाएँ' : 'One Account, Every Service',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  s.isHi
-                      ? 'यात्री, ड्राइवर, पार्सल भेजने या डिलीवर करने के लिए आपका स्वागत है।'
-                      : 'Travel, drive, send or deliver parcels seamlessly.',
-                  style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
-                ),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.isHi ? 'पूरा नाम *' : 'Full Name *',
-                    prefixIcon: const Icon(Icons.person_outline),
+      backgroundColor: AppTheme.surfaceBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FigmaTopBar(eyebrow: s.isHi ? '05  /  प्रोफ़ाइल बनाएँ' : '05  /  Create Profile'),
+              const SizedBox(height: 22),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.isHi ? 'अपना प्रोफ़ाइल पूरा करें' : 'Complete your profile',
+                        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        s.isHi ? 'एक अकाउंट, कई भूमिकाएँ।' : 'One account, multiple roles.',
+                        style: const TextStyle(fontSize: 14, color: AppTheme.textMuted),
+                      ),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: _nameCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.isHi ? 'पूरा नाम *' : 'Full Name *',
+                          prefixIcon: const Icon(Icons.person_outline, color: AppTheme.textMuted),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: s.isHi ? 'ईमेल (वैकल्पिक)' : 'Email (optional)',
+                          prefixIcon: const Icon(Icons.email_outlined, color: AppTheme.textMuted),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Text(
+                            s.isHi ? 'भाषा:' : 'Language:',
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                          ),
+                          const SizedBox(width: 12),
+                          ChoiceChip(
+                            label: const Text('हिंदी'),
+                            selected: widget.api.language == 'hi',
+                            selectedColor: AppTheme.primaryGreen,
+                            labelStyle: TextStyle(
+                              color: widget.api.language == 'hi' ? Colors.white : AppTheme.textDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            onSelected: (_) => widget.api.setLanguage('hi'),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            label: const Text('English'),
+                            selected: widget.api.language == 'en',
+                            selectedColor: AppTheme.primaryGreen,
+                            labelStyle: TextStyle(
+                              color: widget.api.language == 'en' ? Colors.white : AppTheme.textDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            onSelected: (_) => widget.api.setLanguage('en'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppTheme.softGreen,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _accepted,
+                          activeColor: AppTheme.primaryGreen,
+                          onChanged: (v) => setState(() => _accepted = v ?? false),
+                          title: Text(
+                            s.isHi
+                                ? 'मैं नियम, शर्तें और गोपनीयता नीति से सहमत हूँ।'
+                                : 'I agree to the Terms & Privacy Policy.',
+                            style: const TextStyle(fontSize: 12.5, color: AppTheme.textDark),
+                          ),
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 10),
+                        Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
+                      ],
+                    ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    labelText: s.isHi ? 'ईमेल (वैकल्पिक)' : 'Email (optional)',
-                    prefixIcon: const Icon(Icons.email_outlined),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(s.isHi ? 'भाषा चुनें:' : 'Language:', style: const TextStyle(fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 12),
-                    ChoiceChip(
-                      label: const Text('हिंदी'),
-                      selected: widget.api.language == 'hi',
-                      onSelected: (_) => widget.api.setLanguage('hi'),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('English'),
-                      selected: widget.api.language == 'en',
-                      onSelected: (_) => widget.api.setLanguage('en'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _accepted,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => setState(() => _accepted = v ?? false),
-                  title: Text(
-                    s.isHi
-                        ? 'मैं नियम, शर्तें और गोपनीयता नीति से सहमत हूँ।'
-                        : 'I agree to the Terms & Privacy Policy.',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 6),
-                  Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
-                ],
-                const SizedBox(height: 14),
-                ElevatedButton(
-                  onPressed: _saving ? null : _save,
-                  child: Text(s.isHi ? 'प्रोफाइल सहेजें और शुरू करें' : 'Save & Start'),
-                ),
-              ],
-            ),
+              ),
+              FigmaPrimaryButton(
+                label: s.isHi ? 'प्रोफ़ाइल सहेजें और शुरू करें' : 'Save & Start',
+                loading: _saving,
+                onPressed: _save,
+              ),
+            ],
           ),
         ),
       ),

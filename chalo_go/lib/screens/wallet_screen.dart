@@ -3,6 +3,7 @@ import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/figma_widgets.dart';
 
 class WalletScreen extends StatefulWidget {
   final ApiService api;
@@ -36,7 +37,7 @@ class _WalletScreenState extends State<WalletScreen> {
       });
     } catch (_) {
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -46,7 +47,8 @@ class _WalletScreenState extends State<WalletScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text(s.isHi ? 'UPI निकासी अनुरोध (मॉक)' : 'Mock UPI Payout Request'),
+        backgroundColor: AppTheme.surfaceBg,
+        title: Text(s.isHi ? 'UPI निकासी अनुरोध' : 'UPI Payout Request'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -75,75 +77,113 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(s.navWallet),
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryGreen,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.isHi ? 'उपलब्ध बैलेंस' : 'Available Balance', style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                      const SizedBox(height: 4),
-                      Text('₹${_balance.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 10),
-                      Text('${s.isHi ? "कुल कमाई" : "Total Earnings"}: ₹${_earnings.toStringAsFixed(2)}', style: const TextStyle(color: Color(0xFFD7EFE4), fontSize: 13)),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: 190,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.saffron),
-                          onPressed: _balance > 0 ? () => _withdraw(s) : null,
-                          icon: const Icon(Icons.account_balance),
-                          label: Text(s.isHi ? 'निकासी अनुरोध' : 'Withdraw UPI'),
-                        ),
+      backgroundColor: AppTheme.surfaceBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FigmaTopBar(
+                eyebrow: s.isHi ? '01  /  भुगतान' : '01  /  Payments',
+                trailing: IconButton(icon: const Icon(Icons.refresh_rounded, color: AppTheme.textDark), onPressed: _load),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                s.isHi ? 'कमाई और भुगतान' : 'Earnings & Payments',
+                style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+                    : ListView(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryGreen,
+                              borderRadius: BorderRadius.circular(21),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(s.isHi ? 'उपलब्ध बैलेंस' : 'Available Balance', style: const TextStyle(color: AppTheme.heroSubtext, fontSize: 13)),
+                                const SizedBox(height: 4),
+                                Text('₹${_balance.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+                                const SizedBox(height: 6),
+                                Text('${s.isHi ? "कुल कमाई" : "Total Earnings"}: ₹${_earnings.toStringAsFixed(2)}', style: const TextStyle(color: AppTheme.lime, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 16),
+                                FigmaPrimaryButton(
+                                  label: s.isHi ? 'UPI निकासी अनुरोध' : 'Request UPI Payout',
+                                  onPressed: _balance > 0 ? () => _withdraw(s) : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Text(
+                            s.isHi ? 'लेन-देन खाता (Ledger)' : 'Transaction Ledger',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                          ),
+                          const SizedBox(height: 10),
+                          if (_ledger.isEmpty)
+                            FigmaInfoBanner(
+                              icon: Icons.receipt_long_outlined,
+                              text: s.isHi ? 'अभी कोई लेन-देन नहीं हुआ है।' : 'No transactions recorded yet.',
+                            )
+                          else
+                            ..._ledger.map((e) => Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: AppTheme.cardBorder),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: e.entryType == 'credit' ? AppTheme.softGreen : AppTheme.warningBg,
+                                          borderRadius: BorderRadius.circular(11),
+                                        ),
+                                        child: Icon(
+                                          e.entryType == 'credit' ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+                                          size: 18,
+                                          color: e.entryType == 'credit' ? AppTheme.emerald : AppTheme.warningText,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(e.description, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                                            Text('Balance: ₹${e.balanceAfter.toStringAsFixed(2)}', style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted)),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        '${e.entryType == "credit" ? "+" : "-"}₹${e.amount.toStringAsFixed(0)}',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: e.entryType == 'credit' ? AppTheme.emerald : AppTheme.danger,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(s.isHi ? 'लेन-देन खाता (Wallet Ledger)' : 'Immutable Wallet Ledger', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                if (_ledger.isEmpty)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(s.isHi ? 'अभी कोई लेन-देन नहीं हुआ है।' : 'No transactions recorded yet.', textAlign: TextAlign.center),
-                    ),
-                  )
-                else
-                  ..._ledger.map((e) => Card(
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: e.entryType == 'credit' ? AppTheme.softGreen : AppTheme.softSaffron,
-                            child: Icon(
-                              e.entryType == 'credit' ? Icons.arrow_downward : Icons.arrow_upward,
-                              color: e.entryType == 'credit' ? AppTheme.emerald : AppTheme.saffron,
-                            ),
-                          ),
-                          title: Text(e.description, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                          subtitle: Text('Balance: ₹${e.balanceAfter.toStringAsFixed(2)}', style: const TextStyle(fontSize: 11)),
-                          trailing: Text(
-                            '${e.entryType == "credit" ? "+" : "-"}₹${e.amount.toStringAsFixed(0)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: e.entryType == 'credit' ? AppTheme.emerald : AppTheme.danger,
-                            ),
-                          ),
-                        ),
-                      )),
-              ],
-            ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

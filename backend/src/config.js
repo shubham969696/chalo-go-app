@@ -75,6 +75,18 @@ module.exports = {
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
   },
 
+  // Google Maps Platform API Key (kept strictly on server — NEVER exposed in APK!)
+  googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || '',
+
+  // In-App Auto-Update Metadata (configure in Render Environment whenever releasing a new APK)
+  appUpdate: {
+    latestVersion: process.env.APP_LATEST_VERSION || '1.0.0',
+    latestBuild: Number(process.env.APP_LATEST_BUILD || 1),
+    forceUpdate: process.env.APP_FORCE_UPDATE === 'true',
+    apkUrl: process.env.APP_APK_URL || '',
+    releaseNotes: process.env.APP_RELEASE_NOTES || 'बग फ़िक्स और प्रदर्शन सुधार।',
+  },
+
   // Prohibited parcel items (PDF Section 6 & 13)
   prohibitedItems: [
     'weapons_explosives',

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
-import 'locations.dart';
+import 'places_service.dart';
 
 /// Unified Chalo Go API client + offline demo prototype fallback.
 /// - Connects to real Node.js + SQLite backend at `baseUrl` (default: Android emulator localhost http://10.0.2.2:4000).
@@ -24,6 +24,7 @@ class ApiService extends ChangeNotifier {
   String? token;
   String language = 'hi';
   bool demoMode = false;
+  bool firebaseReady = false;
   UserProfile? user;
 
   // In-memory demo store for instant clickable prototype offline
@@ -331,7 +332,7 @@ class ApiService extends ChangeNotifier {
     );
   }
 
-  static double estimateDistanceKm(PresetLocation a, PresetLocation b) {
+  static double estimateDistanceKm(SelectedPlace a, SelectedPlace b) {
     const r = 6371.0;
     final dLat = (b.lat - a.lat) * pi / 180;
     final dLng = (b.lng - a.lng) * pi / 180;
@@ -342,8 +343,8 @@ class ApiService extends ChangeNotifier {
 
   // ---------- RIDES ----------
   Future<List<RideMatch>> searchRides({
-    required PresetLocation pickup,
-    required PresetLocation drop,
+    required SelectedPlace pickup,
+    required SelectedPlace drop,
     required int seats,
     required double maxDetourKm,
   }) async {
@@ -353,7 +354,7 @@ class ApiService extends ChangeNotifier {
           .where((r) => r.availableSeats >= seats)
           .map((r) => RideMatch(
                 ride: r,
-                matchScore: r.originName.contains('चारबाग') && pickup.district == 'Lucknow' ? 91.5 : 78.0,
+                matchScore: r.originName.contains('चारबाग') && pickup.address.toLowerCase().contains('lucknow') ? 91.5 : 78.0,
                 totalDetourKm: 2.1,
                 detourMin: 5,
                 fare: localEstimateRide(distanceKm: dist, detourKm: 2.1, vehicleType: r.vehicleType, seats: seats),
@@ -374,8 +375,8 @@ class ApiService extends ChangeNotifier {
   }
 
   Future<void> offerRide({
-    required PresetLocation origin,
-    required PresetLocation dest,
+    required SelectedPlace origin,
+    required SelectedPlace dest,
     required String vehicleType,
     required int totalSeats,
     required bool acceptsParcel,
@@ -423,8 +424,8 @@ class ApiService extends ChangeNotifier {
 
   Future<RideBookingModel> bookRide({
     required RideMatch match,
-    required PresetLocation pickup,
-    required PresetLocation drop,
+    required SelectedPlace pickup,
+    required SelectedPlace drop,
     required int seats,
   }) async {
     if (demoMode) {
@@ -432,7 +433,11 @@ class ApiService extends ChangeNotifier {
         id: 'demo-bk-${DateTime.now().millisecondsSinceEpoch}',
         rideId: match.ride.id,
         pickupName: pickup.name,
+        pickupLat: pickup.lat,
+        pickupLng: pickup.lng,
         dropName: drop.name,
+        dropLat: drop.lat,
+        dropLng: drop.lng,
         seatsRequested: seats,
         totalAmount: match.fare.totalAmount,
         commissionAmount: match.fare.commissionAmount,
@@ -507,8 +512,8 @@ class ApiService extends ChangeNotifier {
 
   // ---------- PARCELS ----------
   Future<ParcelModel> createParcel({
-    required PresetLocation pickup,
-    required PresetLocation drop,
+    required SelectedPlace pickup,
+    required SelectedPlace drop,
     required String receiverName,
     required String receiverPhone,
     required String parcelType,
@@ -524,7 +529,11 @@ class ApiService extends ChangeNotifier {
       final p = ParcelModel(
         id: 'demo-pcl-${DateTime.now().millisecondsSinceEpoch}',
         pickupName: pickup.name,
+        pickupLat: pickup.lat,
+        pickupLng: pickup.lng,
         dropName: drop.name,
+        dropLat: drop.lat,
+        dropLng: drop.lng,
         parcelType: parcelType,
         size: size,
         weightKg: weightKg,
@@ -751,5 +760,35 @@ class ApiService extends ChangeNotifier {
   Future<void> submitKycDoc(String docType, String docNumber) async {
     if (demoMode) return;
     await _post('/api/users/documents', {'docType': docType, 'docNumber': docNumber});
+  }
+
+  // ---------- LIVE LOCATION TRACKING ----------
+  Future<void> updateLiveLocation({
+    required String bookingType,
+    required String bookingId,
+    required double lat,
+    required double lng,
+    double heading = 0,
+    double speedKmh = 0,
+  }) async {
+    if (demoMode) return;
+    await _post('/api/location/update', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+      'lat': lat,
+      'lng': lng,
+      'heading': heading,
+      'speedKmh': speedKmh,
+    });
+  }
+
+  Future<Map<String, dynamic>> fetchLiveLocation({
+    required String bookingType,
+    required String bookingId,
+  }) async {
+    if (demoMode) {
+      return {'ok': true, 'isActive': true, 'providerLocation': null};
+    }
+    return _get('/api/location/$bookingType/$bookingId');
   }
 }

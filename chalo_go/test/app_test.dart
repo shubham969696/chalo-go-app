@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalo_go/services/api_service.dart';
 import 'package:chalo_go/screens/login_screen.dart';
+import 'package:chalo_go/screens/welcome_screen.dart';
 import 'package:chalo_go/theme/app_theme.dart';
 
 void main() {
@@ -19,7 +20,19 @@ void main() {
     expect(big.fragileCharge, 20.0);
   });
 
-  testWidgets('LoginScreen renders Hindi branding and OTP send button', (tester) async {
+  testWidgets('WelcomeScreen matches Figma branding and CTA', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: WelcomeScreen(onStart: () {}),
+      ),
+    );
+    expect(find.text('ChaloGo'), findsOneWidget);
+    expect(find.text('शुरू करें'), findsOneWidget);
+    expect(find.text('लोकल राइड और पार्सल, एक ही ऐप में।'), findsOneWidget);
+  });
+
+  testWidgets('LoginScreen matches Figma mobile login copy and button', (tester) async {
     final api = ApiService();
     await tester.pumpWidget(
       MaterialApp(
@@ -31,11 +44,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Chalo Go'), findsOneWidget);
-    expect(find.text('चलो साथ, आगे बढ़ें!'), findsOneWidget);
-    expect(find.text('OTP भेजें'), findsOneWidget);
+    expect(find.text('अपना मोबाइल नंबर डालें'), findsOneWidget);
+    expect(find.text('कोड भेजें'), findsOneWidget);
   });
 }
-
-
-

@@ -9,11 +9,28 @@ const { handleAuthRoutes } = require('./routes/auth');
 const { handleRideRoutes } = require('./routes/rides');
 const { handleParcelRoutes } = require('./routes/parcels');
 const { handlePaymentRoutes } = require('./routes/payments');
+const { handleLocationRoutes } = require('./routes/location');
+const { handleMapsRoutes } = require('./routes/maps');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
   const url = new URL(urlPath || '/', `http://${headers.host || 'localhost'}`);
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const upperMethod = (method || 'GET').toUpperCase();
+
+  // In-App Auto-Update check endpoint
+  if (upperMethod === 'GET' && pathname === '/api/app/version') {
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        latestVersion: config.appUpdate.latestVersion,
+        latestBuild: config.appUpdate.latestBuild,
+        forceUpdate: config.appUpdate.forceUpdate,
+        apkUrl: config.appUpdate.apkUrl,
+        releaseNotes: config.appUpdate.releaseNotes,
+      },
+    };
+  }
 
   // Health & readiness check (Render.com healthCheckPath)
   if (upperMethod === 'GET' && (pathname === '/' || pathname === '/api/health')) {
@@ -28,6 +45,7 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
         firebaseConfigured: Boolean(config.firebaseProjectId),
         paymentMode: config.paymentMode,
         razorpayConfigured: Boolean(config.razorpay.keyId && config.razorpay.keySecret),
+        googleMapsConfigured: Boolean(config.googleMapsApiKey),
         fareVersion: config.fare.version,
         timestamp: new Date().toISOString(),
       },
@@ -41,7 +59,9 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
     (await handleAuthRoutes(ctx)) ||
     (await handleRideRoutes(ctx)) ||
     (await handleParcelRoutes(ctx)) ||
-    (await handlePaymentRoutes(ctx));
+    (await handlePaymentRoutes(ctx)) ||
+    (await handleLocationRoutes(ctx)) ||
+    (await handleMapsRoutes(ctx));
 
   if (!result) {
     throw new HttpError(404, `Route not found: ${upperMethod} ${pathname}`, 'not_found');

@@ -1,18 +1,25 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/figma_widgets.dart';
 
+/// Exact Figma Mobile Login (`2:138`) & Verify OTP (`2:142`) flow.
+/// Keeps real Firebase Phone Auth + Render server verification + Offline Demo toggle.
 class LoginScreen extends StatefulWidget {
   final ApiService api;
   final VoidCallback onSuccess;
   final VoidCallback onNeedsProfile;
+  final VoidCallback? onBack;
 
   const LoginScreen({
     super.key,
     required this.api,
     required this.onSuccess,
     required this.onNeedsProfile,
+    this.onBack,
   });
 
   @override
@@ -20,12 +27,55 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _phoneCtrl = TextEditingController(text: '9876543212');
+  final _phoneCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
+  final _otpFocus = FocusNode();
   bool _otpSent = false;
   bool _loading = false;
   String? _devOtp;
+  String? _verificationId;
+  int? _resendToken;
   String? _error;
+
+  @override
+  void dispose() {
+    _phoneCtrl.dispose();
+    _otpCtrl.dispose();
+    _otpFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _completeWithFirebaseUser(User? fbUser) async {
+    if (fbUser == null) throw Exception('Firebase लॉगिन पूरा नहीं हुआ।');
+    final idToken = await fbUser.getIdToken(true);
+    if (idToken == null || idToken.isEmpty) {
+      throw Exception('Firebase ID टोकन प्राप्त नहीं हुआ।');
+    }
+    final isNew = await widget.api.firebaseLogin(idToken: idToken);
+    if (!mounted) return;
+    if (isNew || widget.api.user?.name == null || widget.api.user?.termsAccepted == false) {
+      widget.onNeedsProfile();
+    } else {
+      widget.onSuccess();
+    }
+  }
+
+  String _mapFirebaseError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-phone-number':
+        return 'अमान्य मोबाइल नंबर। कृपया सही 10 अंकों का नंबर दर्ज करें।';
+      case 'too-many-requests':
+        return 'बहुत अधिक प्रयास हुए। कृपया कुछ देर बाद दोबारा कोशिश करें।';
+      case 'invalid-verification-code':
+        return 'गलत OTP। कृपया 6 अंकों का सही कोड जाँचें।';
+      case 'session-expired':
+        return 'OTP की समय-सीमा समाप्त हो गई। कृपया नया कोड भेजें।';
+      case 'network-request-failed':
+        return 'इंटरनेट कनेक्शन उपलब्ध नहीं है।';
+      default:
+        return e.message ?? 'OTP सत्यापन में समस्या आई (${e.code})।';
+    }
+  }
 
   Future<void> _sendOtp() async {
     final phone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
@@ -36,7 +86,61 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _devOtp = null;
     });
+
+    if (!widget.api.demoMode && widget.api.firebaseReady) {
+      try {
+        await FirebaseAuth.instance.verifyPhoneNumber(
+          phoneNumber: '+91$phone',
+          forceResendingToken: _resendToken,
+          timeout: const Duration(seconds: 60),
+          verificationCompleted: (PhoneAuthCredential credential) async {
+            try {
+              final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
+              await _completeWithFirebaseUser(userCred.user);
+            } on FirebaseAuthException catch (e) {
+              if (mounted) setState(() => _error = _mapFirebaseError(e));
+            } catch (e) {
+              if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+            } finally {
+              if (mounted) setState(() => _loading = false);
+            }
+          },
+          verificationFailed: (FirebaseAuthException e) {
+            if (mounted) {
+              setState(() {
+                _error = _mapFirebaseError(e);
+                _loading = false;
+              });
+            }
+          },
+          codeSent: (String verificationId, int? resendToken) {
+            if (mounted) {
+              setState(() {
+                _verificationId = verificationId;
+                _resendToken = resendToken;
+                _otpSent = true;
+                _loading = false;
+              });
+              _otpFocus.requestFocus();
+            }
+          },
+          codeAutoRetrievalTimeout: (String verificationId) {
+            _verificationId = verificationId;
+          },
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _error = e.toString().replaceFirst('Exception: ', '');
+            _loading = false;
+          });
+        }
+      }
+      return;
+    }
+
     try {
       final devCode = await widget.api.requestOtp(phone);
       setState(() {
@@ -47,7 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -55,13 +159,32 @@ class _LoginScreenState extends State<LoginScreen> {
     final phone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
     final otp = _otpCtrl.text.trim();
     if (otp.length != 6) {
-      setState(() => _error = '6 अंकों का OTP दर्ज करें।');
+      setState(() => _error = '6 अंकों का कोड दर्ज करें।');
       return;
     }
     setState(() {
       _loading = true;
       _error = null;
     });
+
+    if (!widget.api.demoMode && widget.api.firebaseReady && _verificationId != null) {
+      try {
+        final credential = PhoneAuthProvider.credential(
+          verificationId: _verificationId!,
+          smsCode: otp,
+        );
+        final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
+        await _completeWithFirebaseUser(userCred.user);
+      } on FirebaseAuthException catch (e) {
+        if (mounted) setState(() => _error = _mapFirebaseError(e));
+      } catch (e) {
+        if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+      return;
+    }
+
     try {
       final isNew = await widget.api.verifyOtp(phone, otp);
       if (isNew || widget.api.user?.name == null || widget.api.user?.termsAccepted == false) {
@@ -72,7 +195,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -81,33 +204,18 @@ class _LoginScreenState extends State<LoginScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceBg,
         title: Text(s.isHi ? 'सर्वर URL सेट करें' : 'Configure Server URL'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              s.isHi
-                  ? 'Render HTTPS URL (जैसे https://chalo-go-api.onrender.com) या लोकल Wi-Fi URL डालें।'
-                  : 'Enter your Render HTTPS URL or local Wi-Fi URL.',
-              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'API Server URL',
-                hintText: 'https://chalo-go-api.onrender.com',
-              ),
-            ),
-          ],
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'API Server URL',
+            hintText: 'https://chalo-go-api.onrender.com',
+          ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(s.isHi ? 'रद्द करें' : 'Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.isHi ? 'रद्द करें' : 'Cancel')),
           ElevatedButton(
             onPressed: () async {
               final url = ctrl.text.trim();
@@ -130,7 +238,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text(s.isHi ? '⚠️ इस URL पर सर्वर उपलब्ध नहीं है।' : '⚠️ Server unreachable at this URL.'),
+                      content: Text(s.isHi ? '⚠️ इस URL पर सर्वर उपलब्ध नहीं है।' : '⚠️ Server unreachable.'),
                       backgroundColor: AppTheme.danger,
                     ),
                   );
@@ -144,183 +252,230 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings(widget.api.language);
-    return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              // Branded header banner (matches PDF page 1 deep forest green)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(24, 34, 24, 30),
-                decoration: const BoxDecoration(
-                  color: AppTheme.primaryGreen,
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(Icons.directions_car_filled, color: Colors.white, size: 28),
-                            ),
-                            const SizedBox(width: 12),
-                            const Text(
-                              'Chalo Go',
-                              style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
-                            ),
-                          ],
-                        ),
-                        TextButton(
-                          onPressed: () => widget.api.setLanguage(s.isHi ? 'en' : 'hi'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            backgroundColor: Colors.white.withValues(alpha: 0.12),
-                          ),
-                          child: Text(s.isHi ? 'EN' : 'हिंदी'),
-                        ),
-                      ],
+  Widget _buildOtpBoxes() {
+    final value = _otpCtrl.text;
+    return GestureDetector(
+      onTap: () => _otpFocus.requestFocus(),
+      child: Stack(
+        children: [
+          Row(
+            children: List.generate(6, (i) {
+              final hasChar = i < value.length;
+              final isFocused = i == value.length && _otpFocus.hasFocus;
+              return Expanded(
+                child: Container(
+                  margin: EdgeInsets.only(right: i < 5 ? 7 : 0),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isFocused ? AppTheme.primaryGreen : AppTheme.cardBorder,
+                      width: isFocused ? 1.6 : 1,
                     ),
-                    const SizedBox(height: 18),
-                    Text(
-                      s.tagline,
-                      style: const TextStyle(color: Color(0xFFD7EFE4), fontSize: 20, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.subtitle,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.loginTitle,
-                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                        ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: _phoneCtrl,
-                          keyboardType: TextInputType.phone,
-                          maxLength: 10,
-                          enabled: !_otpSent,
-                          decoration: InputDecoration(
-                            labelText: s.mobileHint,
-                            prefixText: '+91  ',
-                            counterText: '',
-                            prefixIcon: const Icon(Icons.phone_android),
-                          ),
-                        ),
-                        if (_otpSent) ...[
-                          const SizedBox(height: 14),
-                          if (_devOtp != null)
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              margin: const EdgeInsets.only(bottom: 12),
-                              decoration: BoxDecoration(
-                                color: AppTheme.softSaffron,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppTheme.saffron.withValues(alpha: 0.4)),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.info_outline, color: AppTheme.saffron, size: 18),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      '${s.demoModeNote} OTP: $_devOtp',
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textDark),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          TextField(
-                            controller: _otpCtrl,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            decoration: InputDecoration(
-                              labelText: s.enterOtp,
-                              counterText: '',
-                              prefixIcon: const Icon(Icons.lock_outline),
-                            ),
-                          ),
-                        ],
-                        if (_error != null) ...[
-                          const SizedBox(height: 10),
-                          Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
-                        ],
-                        const SizedBox(height: 18),
-                        ElevatedButton(
-                          onPressed: _loading ? null : (_otpSent ? _verify : _sendOtp),
-                          child: _loading
-                              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                              : Text(_otpSent ? s.verifyOtp : s.sendOtp),
-                        ),
-                        if (_otpSent)
-                          Center(
-                            child: TextButton(
-                              onPressed: () => setState(() {
-                                _otpSent = false;
-                                _otpCtrl.clear();
-                                _error = null;
-                              }),
-                              child: Text(s.isHi ? 'नंबर बदलें' : 'Change Number'),
-                            ),
-                          ),
-                      ],
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    hasChar ? value[i] : '–',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: hasChar ? AppTheme.textDark : AppTheme.textMuted.withValues(alpha: 0.45),
                     ),
                   ),
                 ),
+              );
+            }),
+          ),
+          // Transparent real input capturing keyboard input seamlessly
+          Opacity(
+            opacity: 0.0,
+            child: TextField(
+              controller: _otpCtrl,
+              focusNode: _otpFocus,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(counterText: '', border: InputBorder.none),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings(widget.api.language);
+    final rawPhone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final maskedPhone = rawPhone.length == 10
+        ? '+91 ${rawPhone.substring(0, 2)}••• ••${rawPhone.substring(7)}'
+        : '+91 $rawPhone';
+
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FigmaTopBar(
+                eyebrow: _otpSent
+                    ? (s.isHi ? '04  /  मोबाइल सत्यापन' : '04  /  Verify OTP')
+                    : (s.isHi ? '03  /  मोबाइल लॉगिन' : '03  /  Mobile Login'),
+                onBack: _otpSent
+                    ? () => setState(() {
+                          _otpSent = false;
+                          _otpCtrl.clear();
+                          _error = null;
+                        })
+                    : widget.onBack,
+                trailing: TextButton(
+                  onPressed: () => widget.api.setLanguage(s.isHi ? 'en' : 'hi'),
+                  child: Text(
+                    s.isHi ? 'EN' : 'हिंदी',
+                    style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Switch(
-                      value: widget.api.demoMode,
-                      activeThumbColor: AppTheme.primaryGreen,
-                      onChanged: widget.api.setDemoMode,
-                    ),
-                    Flexible(
-                      child: Text(
-                        s.isHi ? 'ऑफ़लाइन डेमो प्रोटोटाइप मोड' : 'Offline Demo Prototype Mode',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              const SizedBox(height: 22),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _otpSent
+                            ? (s.isHi ? 'कोड डालें' : 'Enter Code')
+                            : (s.isHi ? 'अपना मोबाइल नंबर डालें' : 'Enter your mobile number'),
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textDark,
+                          height: 1.25,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Text(
+                        _otpSent
+                            ? (s.isHi
+                                ? '$maskedPhone पर 6 अंकों का कोड भेजा गया है।'
+                                : 'A 6-digit code was sent to $maskedPhone.')
+                            : (s.isHi
+                                ? 'नंबर की पुष्टि के लिए आपको SMS से कोड भेजेंगे।'
+                                : 'We will send a verification code via SMS.'),
+                        style: const TextStyle(fontSize: 14, color: AppTheme.textMuted, height: 1.4),
+                      ),
+                      const SizedBox(height: 22),
+                      if (!_otpSent) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: AppTheme.cardBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.phone_outlined, size: 20, color: AppTheme.textMuted),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _phoneCtrl,
+                                  keyboardType: TextInputType.phone,
+                                  maxLength: 10,
+                                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                                  decoration: InputDecoration(
+                                    labelText: s.isHi ? 'मोबाइल नंबर' : 'Mobile number',
+                                    prefixText: '+91  ',
+                                    counterText: '',
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        FigmaInfoBanner(
+                          icon: Icons.verified_user_outlined,
+                          text: s.isHi
+                              ? 'कोड भेजकर आप सेवा की शर्तें और गोपनीयता नीति स्वीकार करते हैं।'
+                              : 'By sending the code you accept our Terms & Privacy Policy.',
+                        ),
+                      ] else ...[
+                        _buildOtpBoxes(),
+                        const SizedBox(height: 14),
+                        if (_devOtp != null)
+                          FigmaInfoBanner(
+                            icon: Icons.info_outline,
+                            background: AppTheme.warningBg,
+                            text: '${s.demoModeNote} OTP: $_devOtp',
+                          )
+                        else
+                          FigmaInfoBanner(
+                            icon: Icons.schedule_rounded,
+                            text: s.isHi
+                                ? 'कोड नहीं मिला? नंबर बदलें या कुछ देर बाद फिर भेजें।'
+                                : 'Did not receive code? Change number or resend shortly.',
+                          ),
+                      ],
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEE4E2),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, height: 1.35),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Switch(
+                            value: widget.api.demoMode,
+                            activeThumbColor: AppTheme.primaryGreen,
+                            onChanged: widget.api.setDemoMode,
+                          ),
+                          Expanded(
+                            child: Text(
+                              s.isHi ? 'ऑफ़लाइन डेमो मोड' : 'Offline Demo Mode',
+                              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => _showServerDialog(s),
+                            icon: const Icon(Icons.dns_rounded, size: 15, color: AppTheme.primaryGreen),
+                            label: Text(
+                              s.isHi ? 'सर्वर' : 'Server',
+                              style: const TextStyle(fontSize: 12, color: AppTheme.primaryGreen, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => _showServerDialog(s),
-                icon: const Icon(Icons.dns_rounded, size: 16, color: AppTheme.primaryGreen),
-                label: Text(
-                  '${s.isHi ? 'सर्वर' : 'Server'}: ${widget.api.baseUrl}',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.primaryGreen),
-                ),
+              FigmaPrimaryButton(
+                label: _otpSent
+                    ? (s.isHi ? 'नंबर सत्यापित करें' : 'Verify Number')
+                    : (s.isHi ? 'कोड भेजें' : 'Send Code'),
+                loading: _loading,
+                onPressed: _otpSent ? _verify : _sendOtp,
               ),
             ],
           ),

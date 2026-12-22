@@ -331,6 +331,20 @@ function createDatabase(dbPath = config.dbPath) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id, created_at);
+
+    -- 13. Live Locations (consent-based real-time tracking during active ride/parcel only)
+    CREATE TABLE IF NOT EXISTS live_locations (
+      booking_type TEXT NOT NULL, -- ride | parcel
+      booking_id TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL, -- driver | rider | carrier | sender
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      heading REAL NOT NULL DEFAULT 0.0,
+      speed_kmh REAL NOT NULL DEFAULT 0.0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (booking_type, booking_id, user_id)
+    );
   `);
 
   return db;

@@ -80,22 +80,26 @@ class PlacesService {
           if (biasLat != null && biasLng != null) 'lng': biasLng.toString(),
         };
         final uri = Uri.parse('${api.baseUrl}/api/maps/autocomplete').replace(queryParameters: params);
-        final res = await http.get(uri).timeout(const Duration(seconds: 6));
+        final res = await http.get(uri).timeout(const Duration(seconds: 4));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
           final list = (data['predictions'] as List?) ?? [];
-          return list.map((item) {
-            final m = (item as Map).cast<String, dynamic>();
-            return PlaceSuggestion(
-              placeId: m['placeId']?.toString() ?? '',
-              name: m['name']?.toString() ?? q,
-              address: m['address']?.toString() ?? m['name']?.toString() ?? q,
-              lat: (m['lat'] as num?)?.toDouble(),
-              lng: (m['lng'] as num?)?.toDouble(),
-              distanceKm: (m['distanceKm'] as num?)?.toDouble(),
-              provider: m['provider']?.toString() ?? 'google',
-            );
-          }).toList();
+          // IMPORTANT: Only return if non-empty; if cloud IP got rate-limited/empty,
+          // fall through to direct Photon/Nominatim from the user's own phone IP!
+          if (list.isNotEmpty) {
+            return list.map((item) {
+              final m = (item as Map).cast<String, dynamic>();
+              return PlaceSuggestion(
+                placeId: m['placeId']?.toString() ?? '',
+                name: m['name']?.toString() ?? q,
+                address: m['address']?.toString() ?? m['name']?.toString() ?? q,
+                lat: (m['lat'] as num?)?.toDouble(),
+                lng: (m['lng'] as num?)?.toDouble(),
+                distanceKm: (m['distanceKm'] as num?)?.toDouble(),
+                provider: m['provider']?.toString() ?? 'google',
+              );
+            }).toList();
+          }
         }
       } catch (_) {}
     }

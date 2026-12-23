@@ -184,7 +184,78 @@ async function handleMapsRoutes({ method, pathname, url }) {
       }
     }
 
-    // Free OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
+    // 4) Free Photon (Komoot) prefix-autocomplete engine — real type-ahead search by name!
+    // Supports partial words ('gomti', 'charb', 'chinh'), Hindi ('लखनऊ'), and proximity bias.
+    try {
+      const pParams = new URLSearchParams({
+        q,
+        limit: '18',
+        lang: 'en',
+        lat: String(hasBias ? biasLat : 26.8467),
+        lon: String(hasBias ? biasLng : 80.9462),
+      });
+      const pRes = await fetch(`https://photon.komoot.io/api/?${pParams}`, {
+        headers: { 'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        const features = Array.isArray(pData.features) ? pData.features : [];
+        const seen = new Set();
+        const predictions = [];
+        for (const f of features) {
+          const props = f.properties || {};
+          if (props.countrycode && String(props.countrycode).toUpperCase() !== 'IN') continue;
+          const coords = f.geometry?.coordinates;
+          if (!Array.isArray(coords) || coords.length < 2) continue;
+          const lng = Number(coords[0]);
+          const lat = Number(coords[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const name = String(props.name || props.street || props.city || props.county || q).trim();
+          const addrParts = [
+            props.name,
+            props.street,
+            props.district,
+            props.city,
+            props.county !== props.city ? props.county : null,
+            props.state,
+            props.postcode,
+          ].filter((v) => v && String(v).trim().length > 0);
+          // Deduplicate adjacent identical segments in address string
+          const uniqueParts = [];
+          for (const part of addrParts) {
+            const s = String(part).trim();
+            if (!uniqueParts.some((u) => u.toLowerCase() === s.toLowerCase())) {
+              uniqueParts.push(s);
+            }
+          }
+          const addr = uniqueParts.join(', ') || name;
+          const dedupeKey = `${name.toLowerCase()}|${lat.toFixed(2)}|${lng.toFixed(2)}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          const pred = {
+            placeId: `photon:${props.osm_type || 'N'}${props.osm_id || `${lat},${lng}`}`,
+            name,
+            address: addr,
+            lat,
+            lng,
+            provider: 'photon',
+          };
+          if (hasBias) {
+            pred.distanceKm = round2(haversineKm(biasLat, biasLng, lat, lng));
+          }
+          predictions.push(pred);
+          if (predictions.length >= 10) break;
+        }
+        if (predictions.length) {
+          return { status: 200, payload: { ok: true, provider: 'photon', predictions } };
+        }
+      }
+    } catch (_) {
+      // Fall through to OSM Nominatim
+    }
+
+    // 5) Free OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
     let list = [];
     try {
       const nParams = new URLSearchParams({

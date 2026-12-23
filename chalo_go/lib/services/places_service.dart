@@ -100,9 +100,73 @@ class PlacesService {
       } catch (_) {}
     }
 
-    // 2. Direct OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
+    // 2. Direct free Photon (Komoot) prefix-autocomplete fallback — works on partial names & Hindi!
+    final hasBias = biasLat != null && biasLng != null;
     try {
-      final hasBias = biasLat != null && biasLng != null;
+      final pUri = Uri.parse('https://photon.komoot.io/api/').replace(
+        queryParameters: {
+          'q': q,
+          'limit': '18',
+          'lang': 'en',
+          'lat': (hasBias ? biasLat : 26.8467).toString(),
+          'lon': (hasBias ? biasLng : 80.9462).toString(),
+        },
+      );
+      final pRes = await http
+          .get(pUri, headers: {'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)'})
+          .timeout(const Duration(seconds: 7));
+      if (pRes.statusCode == 200) {
+        final data = jsonDecode(pRes.body) as Map<String, dynamic>;
+        final features = (data['features'] as List?) ?? [];
+        final seen = <String>{};
+        final items = <PlaceSuggestion>[];
+        for (final f in features) {
+          final fm = (f as Map).cast<String, dynamic>();
+          final props = (fm['properties'] as Map?)?.cast<String, dynamic>() ?? {};
+          final cc = props['countrycode']?.toString().toUpperCase();
+          if (cc != null && cc.isNotEmpty && cc != 'IN') continue;
+          final coords = (fm['geometry'] as Map?)?['coordinates'] as List?;
+          if (coords == null || coords.length < 2) continue;
+          final lng = (coords[0] as num).toDouble();
+          final lat = (coords[1] as num).toDouble();
+          final name = (props['name'] ?? props['street'] ?? props['city'] ?? props['county'] ?? q).toString().trim();
+          final rawParts = [
+            props['name'],
+            props['street'],
+            props['district'],
+            props['city'],
+            props['county'] != props['city'] ? props['county'] : null,
+            props['state'],
+            props['postcode'],
+          ];
+          final addrParts = <String>[];
+          for (final rp in rawParts) {
+            final s = rp?.toString().trim() ?? '';
+            if (s.isNotEmpty && !addrParts.any((u) => u.toLowerCase() == s.toLowerCase())) {
+              addrParts.add(s);
+            }
+          }
+          final key = '${name.toLowerCase()}|${lat.toStringAsFixed(2)}|${lng.toStringAsFixed(2)}';
+          if (!seen.add(key)) continue;
+          items.add(PlaceSuggestion(
+            placeId: 'photon:${props['osm_type'] ?? 'N'}${props['osm_id'] ?? '$lat,$lng'}',
+            name: name,
+            address: addrParts.isNotEmpty ? addrParts.join(', ') : name,
+            lat: lat,
+            lng: lng,
+            distanceKm: hasBias
+                ? double.parse(LocationService.estimateRoadKm(LatLng(biasLat, biasLng), LatLng(lat, lng)).toStringAsFixed(1))
+                : null,
+            provider: 'photon',
+          ));
+          if (items.length >= 10) break;
+        }
+        if (items.isNotEmpty) return items;
+      }
+    } catch (_) {}
+
+    // 3. Direct OpenStreetMap Nominatim fallback (India scoped, GPS-biased & deduplicated)
+    try {
       final qp = <String, String>{
         'q': q,
         'format': 'jsonv2',

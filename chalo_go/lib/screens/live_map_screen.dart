@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../services/locations.dart';
@@ -263,6 +264,21 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
       _mapCtrl.move(_myPos!, 15.0);
     } else {
       _fitRoute();
+    }
+  }
+
+  Future<void> _openInGoogleMaps() async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1'
+      '&origin=${widget.pickup.latitude},${widget.pickup.longitude}'
+      '&destination=${widget.drop.latitude},${widget.drop.longitude}'
+      '&travelmode=driving',
+    );
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Google Maps ऐप नहीं खुल सका।')),
+      );
     }
   }
 
@@ -567,6 +583,18 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton.icon(
+                        onPressed: _openInGoogleMaps,
+                        icon: const Icon(Icons.directions_rounded, size: 17, color: AppTheme.primaryGreen),
+                        label: Text(
+                          s.isHi ? 'असली Google Maps में नेविगेट करें' : 'Navigate in Google Maps',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryGreen),
+                        ),
+                      ),
                     ),
                   ],
                 ),

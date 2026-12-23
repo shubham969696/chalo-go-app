@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
@@ -44,10 +45,48 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _acceptsParcel = true;
   bool _posting = false;
 
+  // Rotating animated company ad / tagline carousel inside centered Hero
+  Timer? _adTimer;
+  int _adIndex = 0;
+
+  static const List<({String badge, String headline, String sub})> _companyAds = [
+    (
+      badge: 'CHALO GO · आपका भरोसेमंद साथी',
+      headline: 'सफ़र हो या पार्सल — सब कुछ एक ही ऐप में!',
+      sub: 'कम किराया · सुरक्षित सफ़र · सीधा Cash / UPI / QR भुगतान',
+    ),
+    (
+      badge: 'तेज़ और स्मार्ट रूट मैचिंग',
+      headline: 'अपने रास्ते पर राइड पाएँ या खाली सीट से कमाएँ!',
+      sub: 'बाइक · ऑटो · कार · SUV — हर सफ़र को बनाएँ आसान',
+    ),
+    (
+      badge: 'सुरक्षा सबसे पहले · 24×7 सहायता',
+      headline: 'OTP वेरिफ़िकेशन, लाइव मैप और सीधा कॉल सपोर्ट!',
+      sub: 'सत्यापित साथी और रीयल-टाइम लोकेशन ट्रैकिंग के साथ',
+    ),
+    (
+      badge: 'सीधा भुगतान · कोई झंझट नहीं',
+      headline: 'किराया सीधे ड्राइवर के बैंक, UPI या QR में!',
+      sub: 'यात्रा पर Cash दें या ऑनलाइन तुरंत पेमेंट करें',
+    ),
+  ];
+
   @override
   void initState() {
     super.initState();
     _detectGps();
+    _adTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (mounted) {
+        setState(() => _adIndex = (_adIndex + 1) % _companyAds.length);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _adTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _detectGps() async {
@@ -297,39 +336,137 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildPassengerView(AppStrings s, String firstName) {
+    final ad = _companyAds[_adIndex];
     return Column(
       key: const ValueKey('passenger'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Frosted Hero Banner
+        // Centered Stylish Hero Greeting + Animated Company Ad Banner
         Container(
-          padding: const EdgeInsets.all(18),
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(26),
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [Color(0xFF042B5E), Color(0xFF006BD6), Color(0xFF00A8E8)],
             ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF006BD6).withValues(alpha: 0.30),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
+                color: const Color(0xFF006BD6).withValues(alpha: 0.34),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
             ],
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                firstName.isNotEmpty ? 'नमस्ते $firstName जी! 👋' : 'चलो साथ, आगे बढ़ें!',
-                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900),
+              // Animated subtle badge pill
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 450),
+                child: Container(
+                  key: ValueKey('badge-$_adIndex'),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                  ),
+                  child: Text(
+                    ad.badge,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFFFFE082),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 10),
+              // Centered Stylish "नमस्ते जी!" Greeting
               Text(
-                s.isHi ? 'आज कहाँ जाना है? तुरंत राइड या पार्सल बुक करें।' : 'Where to today? Find a ride or send a parcel.',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5),
+                firstName.isNotEmpty ? '✨ नमस्ते $firstName जी! ✨' : '✨ नमस्ते जी! ✨',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 25,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.4,
+                  height: 1.15,
+                  shadows: [
+                    Shadow(color: Color(0x55001A40), blurRadius: 10, offset: Offset(0, 3)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Smoothly Rotating Animated Company Promo Ad Text
+              SizedBox(
+                height: 50,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 520),
+                  transitionBuilder: (child, anim) {
+                    final offset = Tween<Offset>(
+                      begin: const Offset(0, 0.35),
+                      end: Offset.zero,
+                    ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic));
+                    return FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(position: offset, child: child),
+                    );
+                  },
+                  child: Column(
+                    key: ValueKey('ad-$_adIndex'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        ad.headline,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        ad.sub,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.86),
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Smooth animated dot indicators
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(_companyAds.length, (i) {
+                  final active = i == _adIndex;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: active ? 20 : 6,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: active ? const Color(0xFFFFC107) : Colors.white.withValues(alpha: 0.38),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  );
+                }),
               ),
             ],
           ),

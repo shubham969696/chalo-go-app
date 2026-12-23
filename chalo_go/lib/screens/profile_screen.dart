@@ -4,87 +4,18 @@ import '../services/api_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
+import 'add_vehicle_screen.dart';
+import 'help_safety_screen.dart';
 import 'kyc_documents_screen.dart';
 import 'profile_manage_screen.dart';
 
-/// Liquid Glass Settings & Account Hub (Profile Manage, Photo, Ola/Uber KYC, Vehicles, Updates).
+/// Clean Liquid Glass Settings Hub:
+/// - Profile editing ONLY via the top card's `एडिट` button (duplicate row removed!)
+/// - Server Settings removed completely from app UI!
+/// - Upgraded Vehicle Manager + Bharat Taxi–style Help & Safety Center!
 class ProfileScreen extends StatelessWidget {
   final ApiService api;
   const ProfileScreen({super.key, required this.api});
-
-  void _addVehicleDialog(BuildContext context, AppStrings s) {
-    final modelCtrl = TextEditingController();
-    final regCtrl = TextEditingController();
-    String type = 'bike';
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppTheme.surfaceBg,
-        title: Text(s.isHi ? 'वाहन जोड़ें' : 'Add Vehicle'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
-              initialValue: type,
-              items: const [
-                DropdownMenuItem(value: 'bike', child: Text('Bike (बाइक)')),
-                DropdownMenuItem(value: 'auto', child: Text('Auto (ऑटो)')),
-                DropdownMenuItem(value: 'car', child: Text('Car (कार)')),
-                DropdownMenuItem(value: 'suv', child: Text('SUV')),
-              ],
-              onChanged: (v) => type = v ?? 'bike',
-              decoration: const InputDecoration(labelText: 'वाहन प्रकार'),
-            ),
-            const SizedBox(height: 8),
-            TextField(controller: modelCtrl, decoration: const InputDecoration(labelText: 'मॉडल (जैसे: Honda Shine / Swift)')),
-            const SizedBox(height: 8),
-            TextField(controller: regCtrl, decoration: const InputDecoration(labelText: 'रजिस्ट्रेशन (UP32AB1234)')),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('रद्द')),
-          ElevatedButton(
-            onPressed: () async {
-              try {
-                await api.registerVehicle(type, modelCtrl.text.trim(), regCtrl.text.trim(), type == 'bike' ? 1 : 4);
-                if (!context.mounted) return;
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('वाहन सत्यापन के लिए जोड़ दिया गया! ✅'), backgroundColor: Color(0xFF006BD6)),
-                );
-              } catch (e) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
-              }
-            },
-            child: const Text('सहेजें'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _serverDialog(BuildContext context, AppStrings s) {
-    final ctrl = TextEditingController(text: api.baseUrl);
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppTheme.surfaceBg,
-        title: Text(s.isHi ? 'बैकएंड सर्वर URL' : 'Backend Server URL'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'https://chalo-go-api.onrender.com')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('रद्द')),
-          ElevatedButton(
-            onPressed: () {
-              api.setServerUrl(ctrl.text);
-              Navigator.pop(context);
-            },
-            child: const Text('सहेजें'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -98,15 +29,15 @@ class ProfileScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 100),
             children: [
-              FigmaTopBar(eyebrow: s.isHi ? '01  /  सेटिंग्स और अकाउंट' : '01  /  Settings & Account'),
+              FigmaTopBar(eyebrow: s.isHi ? '01  /  सेटिंग्स' : '01  /  Settings'),
               const SizedBox(height: 12),
               Text(
-                s.isHi ? 'सेटिंग्स और प्रोफ़ाइल' : 'Settings & Profile',
+                s.isHi ? 'सेटिंग्स और अकाउंट' : 'Settings & Account',
                 style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.textDark),
               ),
               const SizedBox(height: 14),
 
-              // Profile Summary Hero Card with real photo
+              // Top Profile Card — ONLY place to open Profile Manage (`एडिट`)
               LiquidGlassCard(
                 radius: 24,
                 opacity: 0.80,
@@ -133,7 +64,7 @@ class ProfileScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${u?.email ?? phoneDisplay}',
+                            u?.email ?? phoneDisplay,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
@@ -144,33 +75,25 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF006BD6).withValues(alpha: 0.12),
+                        gradient: const LinearGradient(colors: [Color(0xFF005BEA), Color(0xFF00B4FF)]),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Text('एडिट', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF006BD6))),
+                      child: const Text('एडिट', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
 
-              // Grouped Settings Menu in Liquid Glass
+              // Clean Liquid Glass Settings Menu (NO duplicate profile manage, NO server settings!)
               LiquidGlassCard(
                 radius: 22,
                 opacity: 0.78,
                 padding: EdgeInsets.zero,
                 child: Column(
                   children: [
-                    _GlassMenuRow(
-                      icon: Icons.manage_accounts_rounded,
-                      iconColor: const Color(0xFF006BD6),
-                      title: 'प्रोफ़ाइल मैनेज करें (फ़ोटो व जानकारी)',
-                      subtitle: 'प्रोफ़ाइल फ़ोटो, नाम, नंबर और लिंग बदलें',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileManageScreen(api: api))),
-                    ),
-                    const Divider(height: 1, indent: 64, color: AppTheme.cardBorder),
                     _GlassMenuRow(
                       icon: Icons.verified_user_rounded,
                       iconColor: const Color(0xFFFF7A00),
@@ -184,7 +107,15 @@ class ProfileScreen extends StatelessWidget {
                       iconColor: AppTheme.emerald,
                       title: 'मेरा वाहन जोड़ें',
                       subtitle: 'बाइक, ऑटो, कार या SUV रजिस्टर करें',
-                      onTap: () => _addVehicleDialog(context, s),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddVehicleScreen(api: api))),
+                    ),
+                    const Divider(height: 1, indent: 64, color: AppTheme.cardBorder),
+                    _GlassMenuRow(
+                      icon: Icons.shield_rounded,
+                      iconColor: const Color(0xFFC62828),
+                      title: 'मदद और सुरक्षा',
+                      subtitle: 'SOS 112, महिला हेल्पलाइन 1091, शिकायत केंद्र',
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: api))),
                     ),
                     const Divider(height: 1, indent: 64, color: AppTheme.cardBorder),
                     _GlassMenuRow(
@@ -201,24 +132,6 @@ class ProfileScreen extends StatelessWidget {
                       title: s.isHi ? 'ऐप अपडेट जाँचें' : 'Check for Updates',
                       subtitle: 'नया वर्ज़न होने पर सीधे अपडेट करें',
                       onTap: () => UpdateService.checkAndPrompt(context, api, manual: true),
-                    ),
-                    const Divider(height: 1, indent: 64, color: AppTheme.cardBorder),
-                    _GlassMenuRow(
-                      icon: Icons.help_outline_rounded,
-                      iconColor: AppTheme.danger,
-                      title: s.isHi ? 'मदद और सुरक्षा (SOS 112)' : 'Help & Safety',
-                      subtitle: 'शिकायत और आपात यात्रा सहायता',
-                      onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('ChaloGo सपोर्ट: आपात स्थिति में 112 पर कॉल करें।')),
-                      ),
-                    ),
-                    const Divider(height: 1, indent: 64, color: AppTheme.cardBorder),
-                    _GlassMenuRow(
-                      icon: Icons.dns_outlined,
-                      iconColor: AppTheme.textMuted,
-                      title: s.isHi ? 'सर्वर सेटिंग' : 'Server Settings',
-                      subtitle: api.baseUrl,
-                      onTap: () => _serverDialog(context, s),
                     ),
                   ],
                 ),
@@ -238,7 +151,7 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               const Text(
-                'ChaloGo v1.0 · लाइव संस्करण (उत्तर प्रदेश)',
+                'ChaloGo v1.0 · उत्तर प्रदेश',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
               ),

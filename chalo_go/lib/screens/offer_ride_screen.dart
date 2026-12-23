@@ -155,12 +155,13 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
-                          color: AppTheme.lime.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(13),
+                          color: const Color(0xFFFF7A00).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFFF7A00).withValues(alpha: 0.25)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.route_rounded, size: 18, color: AppTheme.textDark),
+                            const Icon(Icons.route_rounded, size: 18, color: Color(0xFFFF7A00)),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -258,6 +259,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
               ),
               FigmaPrimaryButton(
                 label: s.isHi ? 'राइड पोस्ट करें' : 'Post Ride',
+                backgroundColor: const Color(0xFFFF7A00),
+                foregroundColor: Colors.white,
                 loading: _posting,
                 onPressed: _post,
               ),

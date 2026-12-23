@@ -923,6 +923,92 @@ class ApiService extends ChangeNotifier {
     await _post('/api/wallet/payout', {'amount': amount, 'upiId': upiId});
   }
 
+  Future<RideModel> fetchRideById(String rideId) async {
+    final data = await _get('/api/rides/$rideId');
+    return RideModel.fromJson((data['ride'] as Map).cast<String, dynamic>());
+  }
+
+  Future<RideBookingModel> bookRideById({
+    required String rideId,
+    required String pickupName,
+    double? pickupLat,
+    double? pickupLng,
+    required String dropName,
+    double? dropLat,
+    double? dropLng,
+    int seats = 1,
+  }) async {
+    final data = await _post('/api/rides/$rideId/book', {
+      'pickupName': pickupName,
+      if (pickupLat != null) 'pickupLat': pickupLat,
+      if (pickupLng != null) 'pickupLng': pickupLng,
+      'dropName': dropName,
+      if (dropLat != null) 'dropLat': dropLat,
+      if (dropLng != null) 'dropLng': dropLng,
+      'seats': seats,
+    });
+    return RideBookingModel.fromJson((data['booking'] as Map).cast<String, dynamic>());
+  }
+
+  Future<Map<String, dynamic>?> fetchBankAccount() async {
+    final data = await _get('/api/wallet/bank');
+    final b = data['bank'];
+    return b is Map ? b.cast<String, dynamic>() : null;
+  }
+
+  Future<Map<String, dynamic>> saveBankAccount({
+    String? bankName,
+    String? accountHolder,
+    String? accountNumber,
+    String? ifscCode,
+    String? upiId,
+    String? qrImage,
+    bool includeQr = false,
+  }) async {
+    final body = <String, dynamic>{
+      'bankName': bankName ?? '',
+      'accountHolder': accountHolder ?? '',
+      'accountNumber': accountNumber ?? '',
+      'ifscCode': ifscCode ?? '',
+      'upiId': upiId ?? '',
+      if (includeQr) 'qrImage': qrImage,
+    };
+    final data = await _post('/api/wallet/bank', body);
+    return (data['bank'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchPayeeInfo(String bookingType, String bookingId) async {
+    return _get('/api/payments/payee-info/$bookingType/$bookingId');
+  }
+
+  Future<Map<String, dynamic>> selectCashPayment(String bookingType, String bookingId) async {
+    return _post('/api/payments/cash', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> fetchVehicles() async {
+    final data = await _get('/api/vehicles');
+    return ((data['vehicles'] as List?) ?? [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+  }
+
+  Future<void> submitDispute({
+    String bookingType = 'ride',
+    String bookingId = 'general',
+    required String category,
+    required String description,
+  }) async {
+    await _post('/api/disputes', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+      'category': category,
+      'description': description,
+    });
+  }
+
   Future<void> registerVehicle(String type, String model, String regNo, int seats) async {
     if (demoMode) return;
     await _post('/api/vehicles', {

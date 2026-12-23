@@ -200,17 +200,21 @@ class _DeliverParcelScreenState extends State<DeliverParcelScreen> {
                                     if (p.status == 'open')
                                       FigmaPrimaryButton(
                                         label: s.isHi ? 'पार्सल स्वीकार करें' : 'Accept Parcel',
+                                        backgroundColor: const Color(0xFF006BD6),
+                                        foregroundColor: Colors.white,
                                         onPressed: () => _accept(p, s),
                                       )
                                     else if (p.status == 'pickup_pending')
                                       FigmaPrimaryButton(
                                         label: s.isHi ? 'पिकअप OTP दर्ज करें' : 'Enter Pickup OTP',
+                                        backgroundColor: const Color(0xFFFF7A00),
+                                        foregroundColor: Colors.white,
                                         onPressed: () => _verifyOtpAction(p, 'pickup', s),
                                       )
                                     else if (p.status == 'in_transit')
                                       FigmaPrimaryButton(
                                         label: s.isHi ? 'डिलीवरी OTP दर्ज करें' : 'Enter Delivery OTP',
-                                        backgroundColor: AppTheme.primaryGreen,
+                                        backgroundColor: AppTheme.emerald,
                                         foregroundColor: Colors.white,
                                         onPressed: () => _verifyOtpAction(p, 'deliver', s),
                                       ),

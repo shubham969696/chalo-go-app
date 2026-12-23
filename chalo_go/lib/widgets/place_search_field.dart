@@ -54,81 +54,88 @@ class PlaceSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(13),
-      child: InkWell(
-        onTap: () => _openPicker(context),
-        borderRadius: BorderRadius.circular(13),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: AppTheme.cardBorder),
+    return LiquidGlassCard(
+      radius: 16,
+      opacity: 0.78,
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      borderColor: value != null
+          ? const Color(0xFF006BD6).withValues(alpha: 0.40)
+          : Colors.white.withValues(alpha: 0.85),
+      onTap: () => _openPicker(context),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: (value != null ? const Color(0xFF006BD6) : AppTheme.textMuted)
+                  .withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              icon,
+              size: 19,
+              color: value != null ? const Color(0xFF006BD6) : AppTheme.textMuted,
+            ),
           ),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: value != null ? AppTheme.primaryGreen : AppTheme.textMuted),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
-                    ),
-                    const SizedBox(height: 2),
-                    if (loadingGps)
-                      const Text(
-                        'वर्तमान लोकेशन ढूँढी जा रही है...',
-                        style: TextStyle(fontSize: 13.5, color: AppTheme.emerald, fontWeight: FontWeight.w600),
-                      )
-                    else if (value != null)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            value!.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                          ),
-                          if (value!.address != value!.name)
-                            Text(
-                              value!.address,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                            ),
-                        ],
-                      )
-                    else
-                      Text(
-                        placeholder,
-                        style: TextStyle(fontSize: 14, color: AppTheme.textMuted.withValues(alpha: 0.75)),
-                      ),
-                  ],
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
                 ),
-              ),
-              if (showGpsButton && onDetectGps != null)
-                loadingGps
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryGreen),
-                      )
-                    : IconButton(
-                        tooltip: 'मेरी वर्तमान लोकेशन',
-                        icon: const Icon(Icons.my_location_rounded, size: 19, color: AppTheme.primaryGreen),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: onDetectGps,
-                      )
-              else
-                const Icon(Icons.search_rounded, size: 19, color: AppTheme.textMuted),
-            ],
+                const SizedBox(height: 2),
+                if (loadingGps)
+                  const Text(
+                    'वर्तमान लोकेशन ढूँढी जा रही है...',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF006BD6), fontWeight: FontWeight.w700),
+                  )
+                else if (value != null)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        value!.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                      ),
+                      if (value!.address != value!.name)
+                        Text(
+                          value!.address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                        ),
+                    ],
+                  )
+                else
+                  Text(
+                    placeholder,
+                    style: TextStyle(fontSize: 13.5, color: AppTheme.textMuted.withValues(alpha: 0.8)),
+                  ),
+              ],
+            ),
           ),
-        ),
+          if (showGpsButton && onDetectGps != null)
+            loadingGps
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF006BD6)),
+                  )
+                : IconButton(
+                    tooltip: 'मेरी वर्तमान लोकेशन',
+                    icon: const Icon(Icons.my_location_rounded, size: 19, color: Color(0xFF006BD6)),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onDetectGps,
+                  )
+          else
+            const Icon(Icons.search_rounded, size: 19, color: Color(0xFF006BD6)),
+        ],
       ),
     );
   }
@@ -303,7 +310,21 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                 onChanged: _onQueryChanged,
                 decoration: InputDecoration(
                   hintText: widget.placeholder,
-                  prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.primaryGreen),
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.88),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: const Color(0xFF006BD6).withValues(alpha: 0.25)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: const BorderSide(color: Color(0xFF006BD6), width: 1.5),
+                  ),
+                  prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF006BD6)),
                   suffixIcon: _ctrl.text.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.close_rounded, size: 18),
@@ -316,34 +337,31 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                 ),
               ),
               const SizedBox(height: 10),
-              // Instant GPS Auto-Detect button
-              Material(
-                color: AppTheme.softGreen,
-                borderRadius: BorderRadius.circular(13),
-                child: InkWell(
-                  onTap: _detecting ? null : _useCurrentLocation,
-                  borderRadius: BorderRadius.circular(13),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        _detecting
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryGreen),
-                              )
-                            : const Icon(Icons.my_location_rounded, color: AppTheme.primaryGreen, size: 20),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            'मेरी वर्तमान लोकेशन उपयोग करें (Auto GPS)',
-                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                          ),
-                        ),
-                      ],
+              // Instant GPS Auto-Detect button (Liquid Glass Blue)
+              LiquidGlassCard(
+                radius: 16,
+                opacity: 0.82,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                borderColor: const Color(0xFF006BD6).withValues(alpha: 0.30),
+                onTap: _detecting ? null : _useCurrentLocation,
+                child: Row(
+                  children: [
+                    _detecting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF006BD6)),
+                          )
+                        : const Icon(Icons.my_location_rounded, color: Color(0xFF006BD6), size: 20),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'मेरी वर्तमान लोकेशन उपयोग करें (Auto GPS)',
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF042B5E)),
+                      ),
                     ),
-                  ),
+                    const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF006BD6)),
+                  ],
                 ),
               ),
               if (_error != null)
@@ -373,14 +391,14 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                                 width: 38,
                                 height: 38,
                                 decoration: BoxDecoration(
-                                  color: AppTheme.lime.withValues(alpha: 0.45),
+                                  color: const Color(0xFFFF9800).withValues(alpha: 0.16),
                                   borderRadius: BorderRadius.circular(11),
                                 ),
-                                child: const Icon(Icons.markunread_mailbox_outlined, color: AppTheme.primaryGreen, size: 19),
+                                child: const Icon(Icons.markunread_mailbox_outlined, color: Color(0xFFE67E00), size: 19),
                               ),
                               title: Text(
                                 '${o.name} (${o.pincode})',
-                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textDark),
                               ),
                               subtitle: Text(
                                 '${o.district}, ${o.state} · ${o.branchType}',
@@ -388,7 +406,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
                               ),
-                              trailing: const Icon(Icons.chevron_right_rounded, color: AppTheme.primaryGreen),
+                              trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF006BD6)),
                               onTap: () => _selectPinOffice(o),
                             );
                           },
@@ -410,43 +428,42 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                             final item = _results[i];
                             return ListTile(
                               contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                              leading: Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(11),
-                                  border: Border.all(color: AppTheme.cardBorder),
+                                leading: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF006BD6).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: const Icon(Icons.location_on_outlined, color: Color(0xFF006BD6), size: 19),
                                 ),
-                                child: const Icon(Icons.location_on_outlined, color: AppTheme.primaryGreen, size: 19),
-                              ),
-                              title: Text(
-                                item.name,
-                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                              ),
-                              subtitle: Text(
-                                item.address,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
-                              ),
-                              trailing: item.distanceKm != null
-                                  ? Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.softGreen,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        '${item.distanceKm!.toStringAsFixed(item.distanceKm! >= 10 ? 0 : 1)} km',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.primaryGreen,
+                                title: Text(
+                                  item.name,
+                                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                                ),
+                                subtitle: Text(
+                                  item.address,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                                ),
+                                trailing: item.distanceKm != null
+                                    ? Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF006BD6).withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(10),
                                         ),
-                                      ),
-                                    )
-                                  : null,
+                                        child: Text(
+                                          '${item.distanceKm!.toStringAsFixed(item.distanceKm! >= 10 ? 0 : 1)} km',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF042B5E),
+                                          ),
+                                        ),
+                                      )
+                                    : null,
                               onTap: () => _selectSuggestion(item),
                             );
                           },

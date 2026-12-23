@@ -103,13 +103,18 @@ class FareBreakdown {
 
 class RideModel {
   final String id;
+  final String driverId;
   final String driverName;
   final double driverRating;
   final bool driverVerified;
   final String vehicleType;
   final String vehicleModel;
   final String originName;
+  final double? originLat;
+  final double? originLng;
   final String destName;
+  final double? destLat;
+  final double? destLng;
   final String departureTime;
   final int availableSeats;
   final int totalSeats;
@@ -121,13 +126,18 @@ class RideModel {
 
   const RideModel({
     required this.id,
+    this.driverId = '',
     required this.driverName,
     required this.driverRating,
     required this.driverVerified,
     required this.vehicleType,
     required this.vehicleModel,
     required this.originName,
+    this.originLat,
+    this.originLng,
     required this.destName,
+    this.destLat,
+    this.destLng,
     required this.departureTime,
     required this.availableSeats,
     required this.totalSeats,
@@ -144,13 +154,18 @@ class RideModel {
     final stopsList = (j['stops'] as List?) ?? [];
     return RideModel(
       id: j['id']?.toString() ?? '',
+      driverId: driver['id']?.toString() ?? '',
       driverName: driver['name']?.toString() ?? 'Driver',
       driverRating: (driver['ratingAvg'] as num?)?.toDouble() ?? 4.8,
       driverVerified: driver['isVerified'] == true,
       vehicleType: vehicle['vehicleType']?.toString() ?? 'car',
       vehicleModel: vehicle['brandModel']?.toString() ?? 'Car',
       originName: j['originName']?.toString() ?? '',
+      originLat: (j['originLat'] as num?)?.toDouble(),
+      originLng: (j['originLng'] as num?)?.toDouble(),
       destName: j['destName']?.toString() ?? '',
+      destLat: (j['destLat'] as num?)?.toDouble(),
+      destLng: (j['destLng'] as num?)?.toDouble(),
       departureTime: j['departureTime']?.toString() ?? '',
       availableSeats: (j['availableSeats'] as num?)?.toInt() ?? 0,
       totalSeats: (j['totalSeats'] as num?)?.toInt() ?? 0,

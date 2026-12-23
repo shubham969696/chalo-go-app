@@ -71,6 +71,12 @@ class AppStrings {
         return isHi ? 'डिलीवरी पूरी' : 'Delivered';
       case 'cancelled':
         return isHi ? 'रद्द' : 'Cancelled';
+      case 'cash_on_ride':
+        return isHi ? 'कैश भुगतान चुना गया' : 'Cash on Ride';
+      case 'cash_on_delivery':
+        return isHi ? 'कैश ऑन डिलीवरी' : 'Cash on Delivery';
+      case 'paid':
+        return isHi ? 'भुगतान पूरा' : 'Paid';
       default:
         return status;
     }

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
+import 'bookings_screen.dart';
 
 /// Notifications inbox showing broadcast new rides, booking updates & chat alerts.
+/// Tapping any ride alert opens full live Ride Details with one-tap booking!
 class NotificationsScreen extends StatefulWidget {
   final ApiService api;
   const NotificationsScreen({super.key, required this.api});
@@ -41,8 +44,57 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _testRing() async {
     await NotificationService.showSoundAlert(
       id: 9991,
-      title: 'Chalo Go साउंड अलर्ट टेस्ट 🔔',
-      body: 'बढ़िया! नई राइड, बुकिंग और चैट के नोटिफिकेशन ऐसे ही बजेंगे।',
+      title: 'नई राइड: चारबाग → बाराबंकी 🚗',
+      body: 'सीट उपलब्ध · ₹120 प्रति सीट · तुरंत बुक करें',
+    );
+  }
+
+  Future<void> _onTapNotification(AppNotificationItem n) async {
+    final rideId = n.data?['rideId']?.toString();
+    if (rideId != null && rideId.isNotEmpty) {
+      await _openRideDetails(rideId, fallbackData: n.data);
+      return;
+    }
+    if (['ride_request', 'ride_accepted', 'parcel_accepted', 'chat_message'].contains(n.type)) {
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)),
+      );
+    }
+  }
+
+  Future<void> _openRideDetails(String rideId, {Map<String, dynamic>? fallbackData}) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFF006BD6))),
+    );
+    RideModel? ride;
+    String? err;
+    try {
+      ride = await widget.api.fetchRideById(rideId);
+    } catch (e) {
+      err = e.toString().replaceFirst('Exception: ', '');
+    }
+    if (!mounted) return;
+    Navigator.pop(context); // close loader
+
+    if (ride == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err ?? 'यह राइड अब उपलब्ध नहीं है या पूरी हो चुकी है।'),
+          backgroundColor: AppTheme.danger,
+        ),
+      );
+      return;
+    }
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _RideNotificationDetailSheet(api: widget.api, ride: ride!),
     );
   }
 
@@ -72,7 +124,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'chat_message':
         return const Color(0xFFFF9800);
       default:
-        return AppTheme.primaryGreen;
+        return const Color(0xFF006BD6);
     }
   }
 
@@ -92,7 +144,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   trailing: TextButton.icon(
                     onPressed: _testRing,
                     icon: const Icon(Icons.volume_up_rounded, size: 17, color: Color(0xFF006BD6)),
-                    label: const Text('टेस्ट साउंड', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF006BD6))),
+                    label: const Text('टेस्ट अलर्ट', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF006BD6))),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -107,7 +159,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     if (_items.any((e) => !e.isRead))
                       TextButton(
                         onPressed: _markAllRead,
-                        child: const Text('सभी पढ़ा मानें', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryGreen)),
+                        child: const Text('सभी पढ़ा मानें', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF006BD6))),
                       ),
                   ],
                 ),
@@ -119,7 +171,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           ? const Center(
                               child: LiquidGlassCard(
                                 child: Text(
-                                  'अभी कोई नई सूचना नहीं है।\nजैसे ही कोई नई राइड देगा या मैसेज भेजेगा, यहाँ और नोटिफिकेशन बार में आवाज़ के साथ दिखेगा!',
+                                  'अभी कोई नई सूचना नहीं है।\nनई राइड, बुकिंग अपडेट और चैट अलर्ट यहाँ दिखेंगे।',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(fontSize: 13.5, color: AppTheme.textMuted, height: 1.5),
                                 ),
@@ -133,21 +185,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 itemBuilder: (_, i) {
                                   final n = _items[i];
                                   final color = _colorFor(n.type);
+                                  final hasRide = (n.data?['rideId']?.toString() ?? '').isNotEmpty;
                                   return LiquidGlassCard(
                                     padding: const EdgeInsets.all(14),
-                                    opacity: n.isRead ? 0.55 : 0.85,
-                                    borderColor: n.isRead ? Colors.white.withValues(alpha: 0.6) : color.withValues(alpha: 0.45),
+                                    opacity: n.isRead ? 0.60 : 0.88,
+                                    borderColor: n.isRead ? Colors.white.withValues(alpha: 0.7) : color.withValues(alpha: 0.45),
+                                    onTap: () => _onTapNotification(n),
                                     child: Row(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Container(
-                                          width: 40,
-                                          height: 40,
+                                          width: 42,
+                                          height: 42,
                                           decoration: BoxDecoration(
                                             color: color.withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius: BorderRadius.circular(13),
                                           ),
-                                          child: Icon(_iconFor(n.type), color: color, size: 20),
+                                          child: Icon(_iconFor(n.type), color: color, size: 21),
                                         ),
                                         const SizedBox(width: 12),
                                         Expanded(
@@ -169,12 +223,25 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                                         color: const Color(0xFFFF9800).withValues(alpha: 0.18),
                                                         borderRadius: BorderRadius.circular(8),
                                                       ),
-                                                      child: const Text('सभी के लिए', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF9A5800))),
+                                                      child: const Text('नई राइड', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF9A5800))),
                                                     ),
                                                 ],
                                               ),
                                               const SizedBox(height: 3),
                                               Text(n.body, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted, height: 1.35)),
+                                              if (hasRide) ...[
+                                                const SizedBox(height: 6),
+                                                const Row(
+                                                  children: [
+                                                    Text(
+                                                      'डिटेल देखने के लिए टैप करें',
+                                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
+                                                    ),
+                                                    SizedBox(width: 4),
+                                                    Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF006BD6)),
+                                                  ],
+                                                ),
+                                              ],
                                             ],
                                           ),
                                         ),
@@ -189,6 +256,223 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Liquid Glass Ride Detail modal opened directly when user taps a Ride notification.
+class _RideNotificationDetailSheet extends StatefulWidget {
+  final ApiService api;
+  final RideModel ride;
+
+  const _RideNotificationDetailSheet({required this.api, required this.ride});
+
+  @override
+  State<_RideNotificationDetailSheet> createState() => _RideNotificationDetailSheetState();
+}
+
+class _RideNotificationDetailSheetState extends State<_RideNotificationDetailSheet> {
+  int _seats = 1;
+  bool _booking = false;
+
+  Future<void> _bookNow() async {
+    final r = widget.ride;
+    setState(() => _booking = true);
+    try {
+      final b = await widget.api.bookRideById(
+        rideId: r.id,
+        pickupName: r.originName,
+        pickupLat: r.originLat,
+        pickupLng: r.originLng,
+        dropName: r.destName,
+        dropLat: r.destLat,
+        dropLng: r.destLng,
+        seats: _seats,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFFF3F8FF),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: const Text('बुकिंग अनुरोध भेजा गया! 🎉'),
+          content: Text(
+            'ड्राइवर: ${b.driverName}\nरूट: ${r.originName} → ${r.destName}\nकिराया: ₹${b.totalAmount.toStringAsFixed(0)}\nस्टार्ट OTP: ${b.startOtp ?? "—"}\n\nबुकिंग टैब में जाकर Cash / UPI / QR से भुगतान कर सकते हैं।',
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF006BD6), foregroundColor: Colors.white),
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)));
+              },
+              child: const Text('मेरी बुकिंग देखें'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: AppTheme.danger),
+      );
+    } finally {
+      if (mounted) setState(() => _booking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.ride;
+    final isOwn = widget.api.user?.id == r.driverId && r.driverId.isNotEmpty;
+    final totalEst = r.suggestedFare * _seats;
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFE6F4FF), Color(0xFFF6FAFF), Color(0xFFFFF5E8)],
+        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(4))),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Color(0xFF005BEA), Color(0xFF00B4FF)]),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: const Icon(Icons.directions_car_filled_rounded, color: Colors.white, size: 25),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(r.driverName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
+                        ),
+                        if (r.driverVerified) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.verified_rounded, size: 17, color: AppTheme.emerald),
+                        ],
+                      ],
+                    ),
+                    Text('${r.vehicleModel} (${r.vehicleType.toUpperCase()}) · ${r.driverRating} ★', style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
+                  ],
+                ),
+              ),
+              Text(
+                '₹${r.suggestedFare.toStringAsFixed(0)}',
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF006BD6)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          LiquidGlassCard(
+            radius: 18,
+            opacity: 0.88,
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.trip_origin_rounded, size: 18, color: Color(0xFF006BD6)),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(r.originName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                  ],
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: SizedBox(height: 16, child: VerticalDivider(color: Color(0xFF006BD6), thickness: 1.5)),
+                ),
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_rounded, size: 18, color: Color(0xFFFF7A00)),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(r.destName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    FigmaPill(
+                      label: '${r.distanceKm.toStringAsFixed(1)} km दूरी',
+                      background: const Color(0xFFE3F2FD),
+                      foreground: const Color(0xFF042B5E),
+                    ),
+                    FigmaPill(
+                      label: '${r.availableSeats} सीट उपलब्ध',
+                      background: const Color(0xFFD8F5E3),
+                      foreground: const Color(0xFF0C6B37),
+                    ),
+                    if (r.acceptsParcel)
+                      const FigmaPill(
+                        label: 'पार्सल भी संभव',
+                        background: Color(0xFFFFF0D9),
+                        foreground: Color(0xFF9A5800),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (!isOwn && r.status == 'open' && r.availableSeats > 0) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('कितनी सीट चाहिए?', style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.remove_circle_outline_rounded),
+                  onPressed: _seats > 1 ? () => setState(() => _seats--) : null,
+                ),
+                Text('$_seats', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  onPressed: _seats < r.availableSeats ? () => setState(() => _seats++) : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            FigmaPrimaryButton(
+              label: 'राइड बुक करें (≈ ₹${totalEst.toStringAsFixed(0)})',
+              backgroundColor: const Color(0xFF006BD6),
+              foregroundColor: Colors.white,
+              loading: _booking,
+              onPressed: _bookNow,
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text(
+                isOwn
+                    ? 'यह आपकी अपनी पोस्ट की गई राइड है।'
+                    : 'यह राइड अब बुकिंग के लिए उपलब्ध नहीं है।',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
+              ),
+            ),
+        ],
       ),
     );
   }

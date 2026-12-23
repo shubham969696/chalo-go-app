@@ -223,19 +223,20 @@ class _FindRideScreenState extends State<FindRideScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                           decoration: BoxDecoration(
-                            color: AppTheme.lime.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(13),
+                            color: const Color(0xFF006BD6).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFF006BD6).withValues(alpha: 0.25)),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.route_rounded, size: 19, color: AppTheme.textDark),
+                              const Icon(Icons.route_rounded, size: 19, color: Color(0xFF006BD6)),
                               const SizedBox(width: 9),
                               Expanded(
                                 child: Text(
                                   _calcDistance
                                       ? (s.isHi ? 'असली सड़क दूरी निकाली जा रही है...' : 'Calculating road distance...')
                                       : '${s.isHi ? "असली सड़क दूरी" : "Road distance"}: ${_roadInfo!.distanceKm} km · ~${_roadInfo!.durationMin} min (${_roadInfo!.provider.toUpperCase()})',
-                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF042B5E)),
                                 ),
                               ),
                             ],
@@ -314,6 +315,8 @@ class _FindRideScreenState extends State<FindRideScreen> {
                 ),
                 FigmaPrimaryButton(
                   label: s.isHi ? 'राइड खोजें' : 'Search Rides',
+                  backgroundColor: const Color(0xFF006BD6),
+                  foregroundColor: Colors.white,
                   loading: _loading,
                   onPressed: _search,
                 ),
@@ -459,8 +462,9 @@ class _SortPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? AppTheme.primaryGreen : AppTheme.softGreen,
+          color: active ? const Color(0xFF006BD6) : Colors.white.withValues(alpha: 0.78),
           borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: active ? Colors.transparent : Colors.white.withValues(alpha: 0.9)),
         ),
         child: Text(
           label,

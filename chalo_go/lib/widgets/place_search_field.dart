@@ -285,10 +285,10 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -455,6 +455,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

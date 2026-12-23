@@ -113,7 +113,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: LiquidGlassBackground(
         child: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 100),
             children: [
               // Top Bar: Custom ChaloGo Logo + Notification Bell + Status
               Row(

@@ -112,10 +112,10 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
     return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 86),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -137,8 +137,19 @@ class _WalletScreenState extends State<WalletScreen> {
                           Container(
                             padding: const EdgeInsets.all(20),
                             decoration: BoxDecoration(
-                              color: AppTheme.primaryGreen,
-                              borderRadius: BorderRadius.circular(21),
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFF042B5E), Color(0xFF006BD6), Color(0xFF00A8E8)],
+                              ),
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF006BD6).withValues(alpha: 0.28),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -158,13 +169,10 @@ class _WalletScreenState extends State<WalletScreen> {
                           ),
                           const SizedBox(height: 18),
                           // Zero-key Razorpay IFSC Bank Verification Card (public-apis)
-                          Container(
+                          LiquidGlassCard(
+                            radius: 22,
+                            opacity: 0.80,
                             padding: const EdgeInsets.all(15),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppTheme.cardBorder),
-                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -314,6 +322,7 @@ class _WalletScreenState extends State<WalletScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

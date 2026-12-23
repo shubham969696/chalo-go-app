@@ -121,10 +121,10 @@ class _DeliverParcelScreenState extends State<DeliverParcelScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
     return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -223,6 +223,7 @@ class _DeliverParcelScreenState extends State<DeliverParcelScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

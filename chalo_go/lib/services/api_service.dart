@@ -416,27 +416,15 @@ class ApiService extends ChangeNotifier {
     String? email,
     String? phone,
     String? gender,
+    String? photoUrl,
     required bool acceptTerms,
   }) async {
-    if (demoMode) {
-      user = UserProfile(
-        id: user?.id ?? 'demo-me',
-        phone: phone != null && phone.isNotEmpty ? '+91$phone' : (user?.phone ?? '+919876543210'),
-        name: name,
-        email: email,
-        gender: gender ?? user?.gender,
-        language: language,
-        termsAccepted: acceptTerms,
-        walletBalance: _demoWallet,
-      );
-      notifyListeners();
-      return;
-    }
     final data = await _put('/api/users/me', {
       'name': name,
       'email': email,
       if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
       if (gender != null) 'gender': gender,
+      if (photoUrl != null) 'photoUrl': photoUrl,
       'language': language,
       'acceptTerms': acceptTerms,
     });
@@ -945,9 +933,24 @@ class ApiService extends ChangeNotifier {
     });
   }
 
-  Future<void> submitKycDoc(String docType, String docNumber) async {
-    if (demoMode) return;
-    await _post('/api/users/documents', {'docType': docType, 'docNumber': docNumber});
+  Future<List<Map<String, dynamic>>> fetchKycDocs() async {
+    final data = await _get('/api/users/documents');
+    return ((data['documents'] as List?) ?? [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> submitKycDoc(
+    String docType,
+    String docNumber, {
+    String? fileRef,
+  }) async {
+    final res = await _post('/api/users/documents', {
+      'docType': docType,
+      'docNumber': docNumber,
+      if (fileRef != null) 'fileRef': fileRef,
+    });
+    return (res['document'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
   // ---------- LIVE LOCATION TRACKING ----------

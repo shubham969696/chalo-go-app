@@ -112,10 +112,10 @@ class _BookingsScreenState extends State<BookingsScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 86),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -477,6 +477,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

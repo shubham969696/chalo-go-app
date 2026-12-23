@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
@@ -9,8 +10,7 @@ import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'wallet_screen.dart';
 
-/// Exact Figma Bottom Navigation Bar (`2:281`):
-/// White bar, lime pill (#DDF593) behind active icon, bold dark label (#152C24).
+/// Liquid Glass Bottom Navigation Shell across all 4 tabs.
 class MainShell extends StatefulWidget {
   final ApiService api;
   const MainShell({super.key, required this.api});
@@ -51,58 +51,76 @@ class _MainShellState extends State<MainShell> {
       (icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: s.isHi ? 'होम' : 'Home'),
       (icon: Icons.format_list_bulleted_rounded, activeIcon: Icons.format_list_bulleted_rounded, label: s.isHi ? 'बुकिंग' : 'Bookings'),
       (icon: Icons.account_balance_wallet_outlined, activeIcon: Icons.account_balance_wallet_rounded, label: s.isHi ? 'भुगतान' : 'Payments'),
-      (icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: s.isHi ? 'प्रोफ़ाइल' : 'Profile'),
+      (icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: s.isHi ? 'सेटिंग्स' : 'Settings'),
     ];
 
     return Scaffold(
+      extendBody: true,
       body: screens[_index],
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: AppTheme.cardBorder, width: 0.8)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            child: Row(
-              children: List.generate(items.length, (i) {
-                final active = _index == i;
-                final item = items[i];
-                return Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() => _index = i),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: active ? AppTheme.lime : Colors.transparent,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Icon(
-                            active ? item.activeIcon : item.icon,
-                            size: 20,
-                            color: active ? AppTheme.textDark : AppTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item.label,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                            color: active ? AppTheme.textDark : AppTheme.textMuted,
-                          ),
-                        ),
-                      ],
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 7),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  color: Colors.white.withValues(alpha: 0.78),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.88), width: 1.3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0A3A70).withValues(alpha: 0.12),
+                      blurRadius: 22,
+                      offset: const Offset(0, 6),
                     ),
-                  ),
-                );
-              }),
+                  ],
+                ),
+                child: Row(
+                  children: List.generate(items.length, (i) {
+                    final active = _index == i;
+                    final item = items[i];
+                    return Expanded(
+                      child: InkWell(
+                        onTap: () => setState(() => _index = i),
+                        borderRadius: BorderRadius.circular(18),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                              decoration: BoxDecoration(
+                                gradient: active
+                                    ? const LinearGradient(colors: [Color(0xFF005BEA), Color(0xFF00B4FF)])
+                                    : null,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Icon(
+                                active ? item.activeIcon : item.icon,
+                                size: 20,
+                                color: active ? Colors.white : AppTheme.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              item.label,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                                color: active ? const Color(0xFF005BEA) : AppTheme.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
             ),
           ),
         ),

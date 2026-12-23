@@ -136,10 +136,10 @@ class _SendParcelScreenState extends State<SendParcelScreen> {
         : null;
 
     return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -354,6 +354,7 @@ class _SendParcelScreenState extends State<SendParcelScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

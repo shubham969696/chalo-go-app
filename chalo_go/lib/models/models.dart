@@ -4,6 +4,7 @@ class UserProfile {
   final String? name;
   final String? email;
   final String? gender;
+  final String? photoUrl;
   final String authProvider;
   final String language;
   final bool termsAccepted;
@@ -18,6 +19,7 @@ class UserProfile {
     this.name,
     this.email,
     this.gender,
+    this.photoUrl,
     this.authProvider = 'phone',
     this.language = 'hi',
     this.termsAccepted = false,
@@ -33,6 +35,7 @@ class UserProfile {
         name: j['name']?.toString(),
         email: j['email']?.toString(),
         gender: j['gender']?.toString(),
+        photoUrl: j['photoUrl']?.toString(),
         authProvider: j['authProvider']?.toString() ?? 'phone',
         language: j['language']?.toString() ?? 'hi',
         termsAccepted: j['termsAccepted'] == true,

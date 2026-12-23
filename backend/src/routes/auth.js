@@ -8,6 +8,9 @@ const { sendOtpEmail } = require('../utils/mailer');
 const {
   HttpError,
   sha256,
+  hashPassword,
+  verifyPassword,
+  maskEmail,
   generateOtp,
   normalizePhone,
   requireAuth,
@@ -16,6 +19,212 @@ const {
 } = require('../utils/http');
 
 async function handleAuthRoutes({ db, method, pathname, req, body }) {
+  // Helper: issue a fresh Gmail OTP code & deliver via Gmail SMTP / Resend
+  async function issueEmailOtp(email) {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const code = generateOtp(6);
+    const expiresAt = new Date(nowMs + config.otpTtlMinutes * 60 * 1000).toISOString();
+    db.prepare('UPDATE email_otps SET consumed_at = ? WHERE email = ? AND consumed_at IS NULL').run(nowIso, email);
+    db.prepare(`
+      INSERT INTO email_otps (id, email, code_hash, expires_at, attempts, created_at)
+      VALUES (?, ?, ?, ?, 0, ?)
+    `).run(crypto.randomUUID(), email, sha256(code), expiresAt, nowIso);
+    const emailResult = await sendOtpEmail({ to: email, code, ttlMinutes: config.otpTtlMinutes });
+    return { code, expiresAt, emailSent: emailResult.sent, emailProvider: emailResult.provider };
+  }
+
+  function consumeValidEmailOtp(email, otp) {
+    const record = db.prepare(`
+      SELECT * FROM email_otps WHERE email = ? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1
+    `).get(email);
+    if (!record) {
+      throw new HttpError(400, 'कोई सक्रिय Gmail OTP नहीं मिला। कृपया नया कोड मंगाएँ।', 'otp_not_found');
+    }
+    if (Date.parse(record.expires_at) < Date.now()) {
+      throw new HttpError(400, 'OTP की समय सीमा समाप्त हो गई है।', 'otp_expired');
+    }
+    if (record.attempts >= config.otpMaxAttempts) {
+      throw new HttpError(429, 'अधिकतम प्रयास पूरे हो गए। नया OTP मंगाएँ।', 'otp_locked');
+    }
+    if (record.code_hash !== sha256(otp)) {
+      db.prepare('UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id);
+      throw new HttpError(400, 'गलत OTP। कृपया पुनः जाँचें।', 'otp_mismatch');
+    }
+    db.prepare('UPDATE email_otps SET consumed_at = ? WHERE id = ?').run(new Date().toISOString(), record.id);
+  }
+
+  function createSessionForUser(user, deviceInfo = 'android') {
+    const now = new Date().toISOString();
+    const token = crypto.randomBytes(32).toString('hex');
+    const sessionExpiry = new Date(Date.now() + config.sessionTtlDays * 86400 * 1000).toISOString();
+    db.prepare(`
+      INSERT INTO sessions (token_hash, user_id, device_info, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(sha256(token), user.id, String(deviceInfo), sessionExpiry, now);
+    return { token, expiresAt: sessionExpiry };
+  }
+
+  // POST /api/auth/signup/start — Separate Sign Up (validates name, email, phone, gender, password -> sends Gmail OTP)
+  if (method === 'POST' && pathname === '/api/auth/signup/start') {
+    const name = String(body.name || '').trim().slice(0, 120);
+    const email = String(body.email || '').trim().toLowerCase();
+    const phone = normalizePhone(body.phone);
+    const gender = ['male', 'female', 'other'].includes(body.gender) ? body.gender : null;
+    const password = String(body.password || '');
+
+    if (!name) throw new HttpError(400, 'कृपया अपना पूरा नाम लिखें।', 'missing_name');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new HttpError(400, 'सही Gmail / Email ID दर्ज करें।', 'invalid_email');
+    }
+    if (!phone) throw new HttpError(400, 'सही 10 अंकों का मोबाइल नंबर दर्ज करें।', 'invalid_phone');
+    if (!gender) throw new HttpError(400, 'कृपया अपना लिंग (Gender) चुनें।', 'missing_gender');
+    if (password.length < 6) {
+      throw new HttpError(400, 'पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।', 'weak_password');
+    }
+
+    const existingEmail = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email);
+    if (existingEmail) {
+      throw new HttpError(409, 'इस Gmail ID से अकाउंट पहले से बना हुआ है। कृपया लॉगिन करें।', 'email_exists');
+    }
+    const existingPhone = db.prepare('SELECT id FROM users WHERE phone = ?').get(phone);
+    if (existingPhone) {
+      throw new HttpError(409, 'इस मोबाइल नंबर से अकाउंट पहले से बना हुआ है। कृपया लॉगिन करें।', 'phone_exists');
+    }
+
+    const sent = await issueEmailOtp(email);
+    const payload = {
+      ok: true,
+      email,
+      maskedEmail: maskEmail(email),
+      expiresAt: sent.expiresAt,
+      emailSent: sent.emailSent,
+      emailProvider: sent.emailProvider,
+      message: sent.emailSent
+        ? `${maskEmail(email)} पर साइनअप OTP भेज दिया गया है।`
+        : 'Gmail SMTP सेट होने तक पायलट टेस्ट OTP नीचे दिया गया है।',
+    };
+    if (!sent.emailSent) payload.devOtp = sent.code;
+    return { status: 200, payload };
+  }
+
+  // POST /api/auth/signup/verify — Complete Sign Up after verifying Gmail OTP
+  if (method === 'POST' && pathname === '/api/auth/signup/verify') {
+    const name = String(body.name || '').trim().slice(0, 120);
+    const email = String(body.email || '').trim().toLowerCase();
+    const phone = normalizePhone(body.phone);
+    const gender = ['male', 'female', 'other'].includes(body.gender) ? body.gender : null;
+    const password = String(body.password || '');
+    const otp = String(body.otp || '').trim();
+
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !phone || !gender || password.length < 6 || !/^\d{6}$/.test(otp)) {
+      throw new HttpError(400, 'कृपया सभी फ़ील्ड और 6 अंकों का Gmail OTP सही से भरें।', 'invalid_signup_input');
+    }
+
+    consumeValidEmailOtp(email, otp);
+
+    const existing = db.prepare('SELECT id FROM users WHERE lower(email) = ? OR phone = ?').get(email, phone);
+    if (existing) {
+      throw new HttpError(409, 'अकाउंट पहले से बना हुआ है। कृपया लॉगिन करें।', 'already_registered');
+    }
+
+    const now = new Date().toISOString();
+    const userId = crypto.randomUUID();
+    db.prepare(`
+      INSERT INTO users (id, phone, name, email, gender, password_hash, language, auth_provider, role_flags, status, terms_accepted_at, privacy_accepted_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'email_password', 'rider,sender', 'active', ?, ?, ?, ?)
+    `).run(userId, phone, name, email, gender, hashPassword(password), body.language === 'en' ? 'en' : 'hi', now, now, now, now);
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    writeAudit(db, {
+      actorId: userId,
+      action: 'user.signup_email_password',
+      entityType: 'user',
+      entityId: userId,
+      newValue: { email, phone, gender },
+    });
+
+    const session = createSessionForUser(user, body.deviceInfo || 'android-signup');
+    return {
+      status: 201,
+      payload: { ok: true, token: session.token, expiresAt: session.expiresAt, user: sanitizeUser(user) },
+    };
+  }
+
+  // POST /api/auth/login/start — Returning user: Gmail OR Mobile + Password -> sends mandatory OTP to Gmail!
+  if (method === 'POST' && pathname === '/api/auth/login/start') {
+    const identifier = String(body.identifier || body.email || body.phone || '').trim();
+    const password = String(body.password || '');
+    if (!identifier || !password) {
+      throw new HttpError(400, 'Gmail / मोबाइल नंबर और पासवर्ड दोनों दर्ज करें।', 'missing_credentials');
+    }
+
+    let user = null;
+    if (identifier.includes('@')) {
+      user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(identifier.toLowerCase());
+    } else {
+      const normalized = normalizePhone(identifier);
+      if (normalized) {
+        user = db.prepare('SELECT * FROM users WHERE phone = ?').get(normalized);
+      }
+    }
+
+    if (!user) {
+      throw new HttpError(404, 'यह अकाउंट नहीं मिला। पहले नया अकाउंट (Sign Up) बनाएँ।', 'account_not_found');
+    }
+    if (user.status !== 'active') {
+      throw new HttpError(403, 'आपका अकाउंट निष्क्रिय है। सपोर्ट से संपर्क करें।', 'account_blocked');
+    }
+    if (!user.password_hash) {
+      throw new HttpError(400, 'इस अकाउंट में पासवर्ड सेट नहीं है। कृपया Google या पुराने तरीके से लॉगिन करें।', 'password_not_set');
+    }
+    if (!verifyPassword(password, user.password_hash)) {
+      throw new HttpError(401, 'गलत पासवर्ड। कृपया सही पासवर्ड दर्ज करें।', 'invalid_password');
+    }
+    if (!user.email) {
+      throw new HttpError(400, 'इस अकाउंट से कोई Gmail ID नहीं जुड़ी है।', 'email_missing');
+    }
+
+    // Strict 2FA: do NOT issue session token yet — send mandatory OTP strictly to registered Gmail!
+    const sent = await issueEmailOtp(user.email.toLowerCase());
+    const payload = {
+      ok: true,
+      email: user.email.toLowerCase(),
+      maskedEmail: maskEmail(user.email),
+      expiresAt: sent.expiresAt,
+      emailSent: sent.emailSent,
+      emailProvider: sent.emailProvider,
+      message: sent.emailSent
+        ? `पासवर्ड सही है! अब ${maskEmail(user.email)} पर भेजा गया OTP डालें।`
+        : 'पासवर्ड सही है! Gmail SMTP सेट होने तक पायलट टेस्ट OTP नीचे दिया गया है।',
+    };
+    if (!sent.emailSent) payload.devOtp = sent.code;
+    return { status: 200, payload };
+  }
+
+  // POST /api/auth/login/verify — Complete Login ONLY after valid Gmail OTP!
+  if (method === 'POST' && pathname === '/api/auth/login/verify') {
+    const email = String(body.email || '').trim().toLowerCase();
+    const otp = String(body.otp || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
+      throw new HttpError(400, 'सही Email और 6 अंकों का OTP दर्ज करें।', 'invalid_otp_input');
+    }
+
+    consumeValidEmailOtp(email, otp);
+
+    const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+    if (!user) throw new HttpError(404, 'अकाउंट नहीं मिला।', 'account_not_found');
+    if (user.status !== 'active') {
+      throw new HttpError(403, 'आपका अकाउंट निष्क्रिय है।', 'account_blocked');
+    }
+
+    const session = createSessionForUser(user, body.deviceInfo || 'android-login-2fa');
+    return {
+      status: 200,
+      payload: { ok: true, token: session.token, expiresAt: session.expiresAt, user: sanitizeUser(user) },
+    };
+  }
+
   // POST /api/auth/firebase-login — Real Firebase Phone Auth ID Token verification
   if (method === 'POST' && pathname === '/api/auth/firebase-login') {
     const idToken = String(body.idToken || '').trim();

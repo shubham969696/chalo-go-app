@@ -173,3 +173,93 @@ test('Email OTP login requires 10-digit phone and stores name + gender', async (
     db.close();
   }
 });
+
+test('Separate Sign Up and Login (Gmail OR Mobile + Password + mandatory Gmail OTP)', async () => {
+  const db = createDatabase(':memory:');
+  try {
+    // 1. Sign Up start
+    const suStart = await dispatchRequest(db, {
+      method: 'POST',
+      urlPath: '/api/auth/signup/start',
+      body: {
+        name: 'सोनू वर्मा',
+        email: 'sonu@gmail.com',
+        phone: '9876543210',
+        gender: 'male',
+        password: 'MyStrongPassword1',
+      },
+    });
+    assert.equal(suStart.status, 200);
+    assert.match(suStart.payload.devOtp, /^\d{6}$/);
+
+    // 2. Sign Up verify
+    const suDone = await dispatchRequest(db, {
+      method: 'POST',
+      urlPath: '/api/auth/signup/verify',
+      body: {
+        name: 'सोनू वर्मा',
+        email: 'sonu@gmail.com',
+        phone: '9876543210',
+        gender: 'male',
+        password: 'MyStrongPassword1',
+        otp: suStart.payload.devOtp,
+      },
+    });
+    assert.equal(suDone.status, 201);
+    assert.ok(suDone.payload.token);
+    assert.equal(suDone.payload.user.gender, 'male');
+    assert.equal('password_hash' in suDone.payload.user, false);
+
+    // 3. Reject wrong password on Login
+    await assert.rejects(
+      () => dispatchRequest(db, {
+        method: 'POST',
+        urlPath: '/api/auth/login/start',
+        body: { identifier: '9876543210', password: 'WrongPassword' },
+      }),
+      (err) => err && err.status === 401 && err.code === 'invalid_password',
+    );
+
+    // 4. Login with MOBILE NUMBER + correct password -> MUST NOT return token yet, sends Gmail OTP!
+    const lStart = await dispatchRequest(db, {
+      method: 'POST',
+      urlPath: '/api/auth/login/start',
+      body: { identifier: '9876543210', password: 'MyStrongPassword1' },
+    });
+    assert.equal(lStart.status, 200);
+    assert.equal(lStart.payload.email, 'sonu@gmail.com');
+    assert.equal('token' in lStart.payload, false);
+    assert.match(lStart.payload.devOtp, /^\d{6}$/);
+
+    // 5. Reject wrong OTP on Login verify
+    await assert.rejects(
+      () => dispatchRequest(db, {
+        method: 'POST',
+        urlPath: '/api/auth/login/verify',
+        body: { email: 'sonu@gmail.com', otp: '000000' },
+      }),
+      (err) => err && err.status === 400 && err.code === 'otp_mismatch',
+    );
+
+    // 6. Succeed ONLY with valid Gmail OTP
+    const lDone = await dispatchRequest(db, {
+      method: 'POST',
+      urlPath: '/api/auth/login/verify',
+      body: { email: 'sonu@gmail.com', otp: lStart.payload.devOtp },
+    });
+    assert.equal(lDone.status, 200);
+    assert.ok(lDone.payload.token);
+    assert.equal(lDone.payload.user.phone, '+919876543210');
+
+    // 7. Also works when entering Gmail ID instead of mobile number!
+    const lStartEmail = await dispatchRequest(db, {
+      method: 'POST',
+      urlPath: '/api/auth/login/start',
+      body: { identifier: 'sonu@gmail.com', password: 'MyStrongPassword1' },
+    });
+    assert.equal(lStartEmail.status, 200);
+    assert.equal(lStartEmail.payload.maskedEmail, 'so***@gmail.com');
+  } finally {
+    db.close();
+  }
+});

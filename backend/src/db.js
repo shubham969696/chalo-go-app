@@ -410,6 +410,9 @@ function createDatabase(dbPath = config.dbPath) {
   if (!userCols.has('firebase_uid')) {
     db.exec('ALTER TABLE users ADD COLUMN firebase_uid TEXT;');
   }
+  if (!userCols.has('password_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT;');
+  }
 
   return db;
 }

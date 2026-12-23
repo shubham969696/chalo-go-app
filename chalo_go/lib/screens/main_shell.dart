@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import 'bookings_screen.dart';
@@ -24,9 +25,16 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    NotificationService.init(widget.api);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) UpdateService.checkAndPrompt(context, widget.api);
     });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.stop();
+    super.dispose();
   }
 
   @override

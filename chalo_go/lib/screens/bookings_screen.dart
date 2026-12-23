@@ -3,9 +3,11 @@ import 'package:latlong2/latlong.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/call_helper.dart';
 import '../services/razorpay_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
+import 'chat_screen.dart';
 import 'live_map_screen.dart';
 
 /// Exact Figma Bookings screen (`2:194`: `01 / बुकिंग` -> `मेरी बुकिंग`).
@@ -256,6 +258,44 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                 label: Text(s.isHi ? 'लाइव मैप पर ट्रैक करें' : 'Track on Live Map'),
                                               ),
                                               const SizedBox(height: 8),
+                                              // In-App Chat + Dual Call Buttons
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: OutlinedButton.icon(
+                                                      onPressed: () => Navigator.push(
+                                                        context,
+                                                        MaterialPageRoute(
+                                                          builder: (_) => ChatScreen(
+                                                            api: widget.api,
+                                                            bookingType: 'ride',
+                                                            bookingId: b.id,
+                                                            otherName: isDriver ? b.riderName : b.driverName,
+                                                            otherPhone: isDriver ? b.riderPhone : b.driverPhone,
+                                                            routeSummary: '${b.pickupName} → ${b.dropName}',
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF006BD6)),
+                                                      label: Text(s.isHi ? 'चैट' : 'Chat', style: const TextStyle(color: Color(0xFF006BD6), fontWeight: FontWeight.w700)),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: OutlinedButton.icon(
+                                                      onPressed: () => CallHelper.showCallOptions(
+                                                        context,
+                                                        bookingId: b.id,
+                                                        otherName: isDriver ? b.riderName : b.driverName,
+                                                        otherPhone: isDriver ? b.riderPhone : b.driverPhone,
+                                                      ),
+                                                      icon: const Icon(Icons.call_rounded, size: 16, color: AppTheme.primaryGreen),
+                                                      label: Text(s.isHi ? 'कॉल' : 'Call', style: const TextStyle(color: AppTheme.primaryGreen, fontWeight: FontWeight.w700)),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 8),
                                               Row(
                                                 children: [
                                               if (pendingPay)
@@ -373,6 +413,52 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                           label: Text(s.isHi ? 'पार्सल लाइव ट्रैक करें' : 'Track Parcel Live'),
                                         ),
                                       ),
+                                      if (p.carrierId != null && p.carrierId!.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: OutlinedButton.icon(
+                                                  onPressed: () {
+                                                    final isCarrier = widget.api.user?.id == p.carrierId;
+                                                    Navigator.push(
+                                                      context,
+                                                      MaterialPageRoute(
+                                                        builder: (_) => ChatScreen(
+                                                          api: widget.api,
+                                                          bookingType: 'parcel',
+                                                          bookingId: p.id,
+                                                          otherName: isCarrier ? (p.senderName ?? 'Sender') : (p.carrierName ?? 'Carrier'),
+                                                          otherPhone: isCarrier ? p.senderPhone : p.carrierPhone,
+                                                          routeSummary: '${p.pickupName} → ${p.dropName}',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  },
+                                                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF006BD6)),
+                                                  label: Text(s.isHi ? 'चैट' : 'Chat', style: const TextStyle(color: Color(0xFF006BD6), fontWeight: FontWeight.w700)),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: OutlinedButton.icon(
+                                                  onPressed: () {
+                                                    final isCarrier = widget.api.user?.id == p.carrierId;
+                                                    CallHelper.showCallOptions(
+                                                      context,
+                                                      bookingId: p.id,
+                                                      otherName: isCarrier ? (p.senderName ?? 'Sender') : (p.carrierName ?? 'Carrier'),
+                                                      otherPhone: isCarrier ? p.senderPhone : p.carrierPhone,
+                                                    );
+                                                  },
+                                                  icon: const Icon(Icons.call_rounded, size: 16, color: AppTheme.primaryGreen),
+                                                  label: Text(s.isHi ? 'कॉल' : 'Call', style: const TextStyle(color: AppTheme.primaryGreen, fontWeight: FontWeight.w700)),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       if (pendingPay)
                                         Padding(
                                           padding: const EdgeInsets.only(top: 8),

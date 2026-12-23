@@ -1,7 +1,8 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// Signature ChaloGo route badge + wordmark matching Figma Header (`2:224`, `2:309`).
+/// Signature ChaloGo custom logo badge + wordmark.
 class ChaloGoWordmark extends StatelessWidget {
   final bool dark;
   final double fontSize;
@@ -10,23 +11,39 @@ class ChaloGoWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final logoSize = fontSize + 14;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: fontSize + 12,
-          height: fontSize + 12,
+          width: logoSize,
+          height: logoSize,
+          padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: AppTheme.lime,
+            color: Colors.white,
             borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0077FF).withValues(alpha: 0.22),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-          child: const Icon(
-            Icons.alt_route_rounded,
-            size: 19,
-            color: AppTheme.textDark,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.asset(
+              'assets/images/chalogo_logo.png',
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(
+                Icons.alt_route_rounded,
+                size: 19,
+                color: AppTheme.primaryGreen,
+              ),
+            ),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 9),
         Text(
           'ChaloGo',
           style: TextStyle(
@@ -37,6 +54,143 @@ class ChaloGoWordmark extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Luminous ambient background for Liquid Glass screens (matching ChaloGo blue/cyan/orange logo).
+class LiquidGlassBackground extends StatelessWidget {
+  final Widget child;
+  const LiquidGlassBackground({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFE6F4FF),
+            Color(0xFFF3F8FF),
+            Color(0xFFEAF7F1),
+            Color(0xFFFFF5E8),
+          ],
+          stops: [0.0, 0.35, 0.72, 1.0],
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: -80,
+            right: -60,
+            child: _GlowOrb(size: 240, color: const Color(0xFF00B4FF).withValues(alpha: 0.28)),
+          ),
+          Positioned(
+            top: 180,
+            left: -90,
+            child: _GlowOrb(size: 220, color: const Color(0xFF005BEA).withValues(alpha: 0.16)),
+          ),
+          Positioned(
+            bottom: 80,
+            right: -50,
+            child: _GlowOrb(size: 200, color: const Color(0xFFFF9800).withValues(alpha: 0.18)),
+          ),
+          Positioned(
+            bottom: -40,
+            left: 30,
+            child: _GlowOrb(size: 180, color: const Color(0xFF1F9D55).withValues(alpha: 0.14)),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _GlowOrb extends StatelessWidget {
+  final double size;
+  final Color color;
+  const _GlowOrb({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: [color, color.withValues(alpha: 0.0)],
+        ),
+      ),
+    );
+  }
+}
+
+/// Frosted Liquid Glass card with blur, specular highlight border, and soft depth shadow.
+class LiquidGlassCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final double opacity;
+  final Color tint;
+  final Color? borderColor;
+  final VoidCallback? onTap;
+
+  const LiquidGlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 22,
+    this.opacity = 0.68,
+    this.tint = Colors.white,
+    this.borderColor,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final content = ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                tint.withValues(alpha: (opacity + 0.12).clamp(0.0, 0.96)),
+                tint.withValues(alpha: opacity.clamp(0.0, 0.92)),
+              ],
+            ),
+            border: Border.all(
+              color: borderColor ?? Colors.white.withValues(alpha: 0.78),
+              width: 1.3,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0E2A47).withValues(alpha: 0.08),
+                blurRadius: 22,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+    if (onTap == null) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        child: content,
+      ),
     );
   }
 }

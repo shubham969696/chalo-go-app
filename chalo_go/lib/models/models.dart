@@ -3,6 +3,8 @@ class UserProfile {
   final String phone;
   final String? name;
   final String? email;
+  final String? gender;
+  final String authProvider;
   final String language;
   final bool termsAccepted;
   final double ratingAvg;
@@ -15,6 +17,8 @@ class UserProfile {
     required this.phone,
     this.name,
     this.email,
+    this.gender,
+    this.authProvider = 'phone',
     this.language = 'hi',
     this.termsAccepted = false,
     this.ratingAvg = 5.0,
@@ -28,6 +32,8 @@ class UserProfile {
         phone: j['phone']?.toString() ?? '',
         name: j['name']?.toString(),
         email: j['email']?.toString(),
+        gender: j['gender']?.toString(),
+        authProvider: j['authProvider']?.toString() ?? 'phone',
         language: j['language']?.toString() ?? 'hi',
         termsAccepted: j['termsAccepted'] == true,
         ratingAvg: (j['ratingAvg'] as num?)?.toDouble() ?? 5.0,
@@ -198,7 +204,9 @@ class RideBookingModel {
   final String paymentStatus;
   final String? startOtp;
   final String driverName;
+  final String? driverPhone;
   final String riderName;
+  final String? riderPhone;
   final String driverId;
   final String riderId;
 
@@ -219,7 +227,9 @@ class RideBookingModel {
     required this.paymentStatus,
     this.startOtp,
     required this.driverName,
+    this.driverPhone,
     required this.riderName,
+    this.riderPhone,
     required this.driverId,
     required this.riderId,
   });
@@ -244,7 +254,9 @@ class RideBookingModel {
       paymentStatus: j['paymentStatus']?.toString() ?? 'unpaid',
       startOtp: j['startOtp']?.toString(),
       driverName: d['name']?.toString() ?? 'Driver',
+      driverPhone: d['phone']?.toString(),
       riderName: r['name']?.toString() ?? 'Rider',
+      riderPhone: r['phone']?.toString(),
       driverId: d['id']?.toString() ?? '',
       riderId: r['id']?.toString() ?? '',
     );
@@ -272,7 +284,11 @@ class ParcelModel {
   final String? pickupOtp;
   final String? deliveryOtp;
   final String senderId;
+  final String? senderName;
+  final String? senderPhone;
   final String? carrierId;
+  final String? carrierName;
+  final String? carrierPhone;
 
   const ParcelModel({
     required this.id,
@@ -295,7 +311,11 @@ class ParcelModel {
     this.pickupOtp,
     this.deliveryOtp,
     required this.senderId,
+    this.senderName,
+    this.senderPhone,
     this.carrierId,
+    this.carrierName,
+    this.carrierPhone,
   });
 
   factory ParcelModel.fromJson(Map<String, dynamic> j) {
@@ -322,7 +342,11 @@ class ParcelModel {
       pickupOtp: j['pickupOtp']?.toString(),
       deliveryOtp: j['deliveryOtp']?.toString(),
       senderId: sender['id']?.toString() ?? '',
+      senderName: sender['name']?.toString(),
+      senderPhone: sender['phone']?.toString(),
       carrierId: carrier['id']?.toString(),
+      carrierName: carrier['name']?.toString(),
+      carrierPhone: carrier['phone']?.toString(),
     );
   }
 }

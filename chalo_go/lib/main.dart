@@ -23,6 +23,7 @@ class ChaloGoApp extends StatefulWidget {
 class _ChaloGoAppState extends State<ChaloGoApp> {
   final ApiService _api = ApiService();
   bool _ready = false;
+  bool _introDone = false;
   bool _showWelcome = true;
   bool _needsProfile = false;
 
@@ -65,8 +66,12 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
   @override
   Widget build(BuildContext context) {
     Widget home;
-    if (!_ready) {
-      home = const SplashScreen();
+    if (!_ready || !_introDone) {
+      home = SplashScreen(
+        onFinished: () {
+          if (mounted) setState(() => _introDone = true);
+        },
+      );
     } else if (_api.token == null || _api.user == null) {
       if (_showWelcome) {
         home = WelcomeScreen(onStart: () => setState(() => _showWelcome = false));

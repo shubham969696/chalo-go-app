@@ -228,17 +228,89 @@ class ApiService extends ChangeNotifier {
     return data['isNewUser'] == true;
   }
 
+  Future<bool> googleLogin({
+    required String idToken,
+    String? name,
+    String? email,
+    String? photoUrl,
+  }) async {
+    final data = await _post('/api/auth/google-login', {
+      'idToken': idToken,
+      'name': name,
+      'email': email,
+      'photoUrl': photoUrl,
+      'language': language,
+    });
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    demoMode = false;
+    notifyListeners();
+    return data['needsProfile'] == true || data['isNewUser'] == true;
+  }
+
+  Future<Map<String, dynamic>> sendEmailOtp(String email) async {
+    if (demoMode) {
+      return {'ok': true, 'emailSent': false, 'devOtp': '123456', 'message': 'डेमो OTP: 123456'};
+    }
+    return _post('/api/auth/email-otp/send', {'email': email});
+  }
+
+  Future<bool> verifyEmailOtp({
+    required String email,
+    required String otp,
+    required String phone,
+    required String name,
+    required String gender,
+  }) async {
+    if (demoMode) {
+      token = 'demo-token';
+      user = UserProfile(
+        id: 'demo-me',
+        phone: '+91$phone',
+        name: name,
+        email: email,
+        gender: gender,
+        authProvider: 'email',
+        language: language,
+        termsAccepted: true,
+        walletBalance: _demoWallet,
+      );
+      notifyListeners();
+      return false;
+    }
+    final data = await _post('/api/auth/email-otp/verify', {
+      'email': email,
+      'otp': otp,
+      'phone': phone,
+      'name': name,
+      'gender': gender,
+      'language': language,
+    });
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    demoMode = false;
+    notifyListeners();
+    return data['needsProfile'] == true;
+  }
+
   Future<void> updateProfile({
     required String name,
     String? email,
+    String? phone,
+    String? gender,
     required bool acceptTerms,
   }) async {
     if (demoMode) {
       user = UserProfile(
         id: user?.id ?? 'demo-me',
-        phone: user?.phone ?? '+919876543210',
+        phone: phone != null && phone.isNotEmpty ? '+91$phone' : (user?.phone ?? '+919876543210'),
         name: name,
         email: email,
+        gender: gender ?? user?.gender,
         language: language,
         termsAccepted: acceptTerms,
         walletBalance: _demoWallet,
@@ -249,6 +321,8 @@ class ApiService extends ChangeNotifier {
     final data = await _put('/api/users/me', {
       'name': name,
       'email': email,
+      if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      if (gender != null) 'gender': gender,
       'language': language,
       'acceptTerms': acceptTerms,
     });

@@ -1,0 +1,203 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'api_service.dart';
+
+class AppNotificationItem {
+  final String id;
+  final String type;
+  final String title;
+  final String body;
+  final bool isBroadcast;
+  final bool isRead;
+  final Map<String, dynamic>? data;
+  final String createdAt;
+
+  const AppNotificationItem({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.body,
+    required this.isBroadcast,
+    required this.isRead,
+    this.data,
+    required this.createdAt,
+  });
+
+  factory AppNotificationItem.fromJson(Map<String, dynamic> j) => AppNotificationItem(
+        id: j['id']?.toString() ?? '',
+        type: j['type']?.toString() ?? 'system',
+        title: j['title']?.toString() ?? 'Chalo Go',
+        body: j['body']?.toString() ?? '',
+        isBroadcast: j['isBroadcast'] == true,
+        isRead: j['isRead'] == true,
+        data: (j['data'] as Map?)?.cast<String, dynamic>(),
+        createdAt: j['createdAt']?.toString() ?? '',
+      );
+}
+
+/// Real Android local sound + vibration heads-up notification service.
+/// Polls `/api/notifications` while the app is open so broadcast rides,
+/// accepted rides, and new chat messages ring immediately on every phone!
+class NotificationService {
+  static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
+  static const _seenKey = 'chalogo_seen_notif_ids_v1';
+  static const _channelId = 'chalogo_alerts_high';
+  static bool _initialized = false;
+  static Timer? _pollTimer;
+  static Set<String> _seenIds = {};
+
+  static Future<void> init(ApiService api) async {
+    if (_initialized) {
+      _startPolling(api);
+      return;
+    }
+    try {
+      const androidInit = AndroidInitializationSettings('@drawable/ic_stat_chalogo');
+      const initSettings = InitializationSettings(android: androidInit);
+      await _plugin.initialize(settings: initSettings);
+
+      // Request Android 13+ runtime notification permission
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      await androidImpl?.requestNotificationsPermission();
+
+      // Create HIGH-importance channel with sound + vibration + banner popup
+      const channel = AndroidNotificationChannel(
+        _channelId,
+        'Chalo Go Ride & Chat Alerts',
+        description: 'नई राइड, बुकिंग और चैट के लिए साउंड नोटिफिकेशन।',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      );
+      await androidImpl?.createNotificationChannel(channel);
+
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_seenKey) ?? [];
+      _seenIds = saved.toSet();
+      _initialized = true;
+    } catch (_) {
+      // Safe no-op in headless widget tests
+    }
+    _startPolling(api);
+  }
+
+  static void stop() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  static void _startPolling(ApiService api) {
+    _pollTimer?.cancel();
+    if (api.demoMode || api.token == null) return;
+    _pollTimer = Timer.periodic(const Duration(seconds: 9), (_) => checkNow(api));
+    checkNow(api);
+  }
+
+  /// Plays a crisp ringing heads-up notification immediately on the device.
+  static Future<void> showSoundAlert({
+    required int id,
+    required String title,
+    required String body,
+  }) async {
+    if (!_initialized) return;
+    try {
+      const details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'Chalo Go Ride & Chat Alerts',
+          channelDescription: 'नई राइड, बुकिंग और चैट के लिए साउंड नोटिफिकेशन।',
+          importance: Importance.max,
+          priority: Priority.high,
+          playSound: true,
+          enableVibration: true,
+          ticker: 'Chalo Go',
+          icon: '@drawable/ic_stat_chalogo',
+          color: Color(0xFF006BD6),
+        ),
+      );
+      await _plugin.show(id: id, title: title, body: body, notificationDetails: details);
+    } catch (_) {}
+  }
+
+  static Future<List<AppNotificationItem>> fetchAll(ApiService api) async {
+    if (api.demoMode || api.token == null) return [];
+    try {
+      final res = await http
+          .get(
+            Uri.parse('${api.baseUrl}/api/notifications'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${api.token}',
+            },
+          )
+          .timeout(const Duration(seconds: 7));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        unreadCount.value = (data['unreadCount'] as num?)?.toInt() ?? 0;
+        final list = ((data['notifications'] as List?) ?? [])
+            .map((e) => AppNotificationItem.fromJson((e as Map).cast<String, dynamic>()))
+            .toList();
+        return list;
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> markAllRead(ApiService api) async {
+    if (api.demoMode || api.token == null) {
+      unreadCount.value = 0;
+      return;
+    }
+    try {
+      await http
+          .post(
+            Uri.parse('${api.baseUrl}/api/notifications/read'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${api.token}',
+            },
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(seconds: 6));
+      unreadCount.value = 0;
+    } catch (_) {}
+  }
+
+  static Future<void> checkNow(ApiService api) async {
+    final items = await fetchAll(api);
+    if (items.isEmpty) return;
+
+    final isFirstRun = _seenIds.isEmpty;
+    bool changed = false;
+    int alerted = 0;
+    for (final item in items) {
+      if (_seenIds.add(item.id)) {
+        changed = true;
+        // Ring immediately for every newly arrived unread notification!
+        if (!isFirstRun && !item.isRead && alerted < 2) {
+          alerted++;
+          await showSoundAlert(
+            id: item.id.hashCode & 0x7FFFFFFF,
+            title: item.title,
+            body: item.body,
+          );
+        }
+      }
+    }
+    if (changed) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final trimmed = _seenIds.toList();
+        if (trimmed.length > 150) {
+          _seenIds = trimmed.sublist(trimmed.length - 150).toSet();
+        }
+        await prefs.setStringList(_seenKey, _seenIds.toList());
+      } catch (_) {}
+    }
+  }
+}

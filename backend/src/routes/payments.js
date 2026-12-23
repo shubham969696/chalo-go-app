@@ -514,6 +514,136 @@ async function handlePaymentRoutes({ db, method, pathname, req, body, rawBody = 
     return { status: 201, payload: { ok: true, entry } };
   }
 
+  // GET /api/wallet/bank — Current user's saved Bank Account / UPI ID / QR Code
+  if (method === 'GET' && pathname === '/api/wallet/bank') {
+    const user = requireAuth(db, req);
+    const row = db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(user.id);
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        bank: row
+          ? {
+              bankName: row.bank_name,
+              accountHolder: row.account_holder,
+              accountNumber: row.account_number,
+              ifscCode: row.ifsc_code,
+              upiId: row.upi_id,
+              qrImage: row.qr_image,
+              updatedAt: row.updated_at,
+            }
+          : null,
+      },
+    };
+  }
+
+  // POST /api/wallet/bank — Save/update user's own Bank Account, UPI ID & QR Code
+  if (method === 'POST' && pathname === '/api/wallet/bank') {
+    const user = requireAuth(db, req);
+    const bankName = String(body.bankName || '').trim().slice(0, 120);
+    const accountHolder = String(body.accountHolder || '').trim().slice(0, 120);
+    const accountNumber = String(body.accountNumber || '').replace(/\s+/g, '').slice(0, 32);
+    const ifscCode = String(body.ifscCode || '').trim().toUpperCase().slice(0, 15);
+    const upiId = String(body.upiId || '').trim().slice(0, 120);
+    const qrImage = body.qrImage !== undefined ? (body.qrImage ? String(body.qrImage) : null) : undefined;
+
+    if (!bankName && !upiId && !qrImage) {
+      throw new HttpError(400, 'कृपया बैंक जानकारी, UPI ID या QR कोड में से कम से कम एक जोड़ें।', 'missing_bank_info');
+    }
+    const now = new Date().toISOString();
+    const existing = db.prepare('SELECT qr_image FROM bank_accounts WHERE user_id = ?').get(user.id);
+    const finalQr = qrImage !== undefined ? qrImage : (existing ? existing.qr_image : null);
+
+    db.prepare(`
+      INSERT INTO bank_accounts (user_id, bank_name, account_holder, account_number, ifsc_code, upi_id, qr_image, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        bank_name = excluded.bank_name,
+        account_holder = excluded.account_holder,
+        account_number = excluded.account_number,
+        ifsc_code = excluded.ifsc_code,
+        upi_id = excluded.upi_id,
+        qr_image = excluded.qr_image,
+        updated_at = excluded.updated_at
+    `).run(user.id, bankName || null, accountHolder || null, accountNumber || null, ifscCode || null, upiId || null, finalQr, now);
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        bank: { bankName, accountHolder, accountNumber, ifscCode, upiId, qrImage: finalQr, updatedAt: now },
+      },
+    };
+  }
+
+  // GET /api/payments/payee-info/:bookingType/:bookingId — Lets customer pay straight to driver/carrier's own UPI/QR/Bank
+  const payeeMatch = pathname.match(/^\/api\/payments\/payee-info\/(ride|parcel)\/([^/]+)$/);
+  if (method === 'GET' && payeeMatch) {
+    const user = requireAuth(db, req);
+    const bType = payeeMatch[1];
+    const bId = payeeMatch[2];
+    const info = loadPayableBooking(db, bType, bId, user.id);
+    const row = db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(info.payeeId);
+    const payee = db.prepare('SELECT name, phone FROM users WHERE id = ?').get(info.payeeId);
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        amount: info.amount,
+        payeeName: payee?.name || 'Driver',
+        bank: row
+          ? {
+              bankName: row.bank_name,
+              accountHolder: row.account_holder,
+              ifscCode: row.ifsc_code,
+              upiId: row.upi_id,
+              qrImage: row.qr_image,
+            }
+          : null,
+      },
+    };
+  }
+
+  // POST /api/payments/cash — Select Cash on Payment (pay driver directly in cash!)
+  if (method === 'POST' && pathname === '/api/payments/cash') {
+    const user = requireAuth(db, req);
+    const bookingType = body.bookingType === 'parcel' ? 'parcel' : 'ride';
+    const bookingId = String(body.bookingId || '').trim();
+    const info = loadPayableBooking(db, bookingType, bookingId, user.id);
+    const now = new Date().toISOString();
+
+    runTransaction(db, () => {
+      if (bookingType === 'ride') {
+        db.prepare(`
+          UPDATE ride_bookings
+          SET payment_status = 'cash_on_ride',
+              status = CASE WHEN status = 'payment_pending' THEN 'confirmed' ELSE status END,
+              updated_at = ?
+          WHERE id = ?
+        `).run(now, bookingId);
+      } else {
+        db.prepare("UPDATE parcels SET payment_status = 'cash_on_delivery', updated_at = ? WHERE id = ?")
+          .run(now, bookingId);
+      }
+      writeAudit(db, {
+        actorId: user.id,
+        action: 'payment.cash_selected',
+        entityType: bookingType,
+        entityId: bookingId,
+        newValue: { amount: info.amount, method: 'cash' },
+      });
+    });
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        paymentStatus: bookingType === 'ride' ? 'cash_on_ride' : 'cash_on_delivery',
+        message: 'कैश भुगतान चुना गया! यात्रा/डिलीवरी पर सीधे ड्राइवर को नकद दें।',
+      },
+    };
+  }
+
   // POST /api/ratings
   if (method === 'POST' && pathname === '/api/ratings') {
     const user = requireAuth(db, req);

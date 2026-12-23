@@ -397,6 +397,18 @@ function createDatabase(dbPath = config.dbPath) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_chat_booking ON chat_messages(booking_type, booking_id, created_at);
+
+    -- 17. User Payout Bank Accounts / UPI ID / Personal QR Code
+    CREATE TABLE IF NOT EXISTS bank_accounts (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      bank_name TEXT,
+      account_holder TEXT,
+      account_number TEXT,
+      ifsc_code TEXT,
+      upi_id TEXT,
+      qr_image TEXT,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Safe additive column migrations for existing users table

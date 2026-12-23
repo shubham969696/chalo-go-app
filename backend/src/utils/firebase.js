@@ -104,13 +104,16 @@ async function verifyFirebaseIdToken(idToken, projectId, options = {}) {
   if (typeof payload.iat !== 'number' || payload.iat > nowSec + 60) {
     throw new HttpError(401, 'Firebase token समय अमान्य है।', 'invalid_token_iat');
   }
-  if (!payload.phone_number) {
+  if (options.requirePhone !== false && !payload.phone_number) {
     throw new HttpError(400, 'इस Firebase खाते में मोबाइल नंबर सत्यापित नहीं है।', 'phone_not_verified');
   }
 
   return {
     uid: payload.sub,
-    phoneNumber: payload.phone_number,
+    phoneNumber: payload.phone_number || null,
+    email: payload.email || null,
+    name: payload.name || null,
+    picture: payload.picture || null,
     firebase: payload.firebase || {},
   };
 }

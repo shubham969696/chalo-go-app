@@ -73,7 +73,7 @@ function sendJson(res, status, payload, corsOrigin = '*') {
   res.end(body);
 }
 
-function readRawBody(req, maxBytes = 1024 * 1024) {
+function readRawBody(req, maxBytes = 4 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;

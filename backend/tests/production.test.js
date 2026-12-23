@@ -96,6 +96,39 @@ test('Firebase Phone Auth RS256 ID token verification checks signature, aud, iss
   );
 });
 
+test('Firebase Google ID token works with requirePhone=false (no phone_number claim)', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const certPem = publicKey.export({ type: 'spki', format: 'pem' });
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'kid-google' })).toString('base64url');
+  const nowSec = Math.floor(Date.now() / 1000);
+  const body = Buffer.from(JSON.stringify({
+    aud: 'chalo-go-test',
+    iss: 'https://securetoken.google.com/chalo-go-test',
+    sub: 'google-uid-123',
+    email: 'rider@gmail.com',
+    name: 'Test Rider',
+    iat: nowSec - 10,
+    exp: nowSec + 3600,
+  })).toString('base64url');
+  const sig = crypto.sign('RSA-SHA256', Buffer.from(`${header}.${body}`), privateKey).toString('base64url');
+  const token = `${header}.${body}.${sig}`;
+
+  // Should fail when phone is required (Phone Auth route)
+  await assert.rejects(
+    () => verifyFirebaseIdToken(token, 'chalo-go-test', { certsOverride: { 'kid-google': certPem }, nowSec }),
+    (err) => err && err.code === 'phone_not_verified',
+  );
+  // Should SUCCEED when requirePhone is false (Google Sign-In route!)
+  const verified = await verifyFirebaseIdToken(token, 'chalo-go-test', {
+    certsOverride: { 'kid-google': certPem },
+    nowSec,
+    requirePhone: false,
+  });
+  assert.equal(verified.uid, 'google-uid-123');
+  assert.equal(verified.email, 'rider@gmail.com');
+  assert.equal(verified.phoneNumber, null);
+});
+
 test('Razorpay payment & webhook HMAC-SHA256 verification and idempotent webhook capture', async () => {
   const keySecret = 'test_rzp_key_secret';
   const webhookSecret = 'test_rzp_webhook_secret';

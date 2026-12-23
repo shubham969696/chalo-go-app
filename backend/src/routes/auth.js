@@ -281,7 +281,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
   // POST /api/auth/google-login — Google Sign-In via Firebase ID Token (name/gender/phone collected if missing)
   if (method === 'POST' && pathname === '/api/auth/google-login') {
     const idToken = String(body.idToken || '').trim();
-    const verified = await verifyFirebaseIdToken(idToken, config.firebaseProjectId);
+    const verified = await verifyFirebaseIdToken(idToken, config.firebaseProjectId, { requirePhone: false });
     const email = String(verified.email || body.email || '').trim().toLowerCase();
     const fbUid = String(verified.uid || '');
     if (!email && !fbUid) {
@@ -301,9 +301,9 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       `).run(
         userId,
         pendingPhone,
-        body.name || null,
+        body.name || verified.name || null,
         email || null,
-        body.photoUrl || null,
+        body.photoUrl || verified.picture || null,
         body.language === 'en' ? 'en' : 'hi',
         fbUid,
         now,
@@ -693,10 +693,10 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     return { status: 200, payload: { ok: true, user: sanitizeUser(updated) } };
   }
 
-  // POST /api/users/documents (KYC / DL / RC / Insurance upload metadata)
+  // POST /api/users/documents (KYC / DL / RC / Insurance / Vehicle Photo real upload)
   if (method === 'POST' && pathname === '/api/users/documents') {
     const user = requireAuth(db, req);
-    const allowed = ['identity', 'driving_license', 'rc', 'insurance', 'permit'];
+    const allowed = ['identity', 'driving_license', 'rc', 'insurance', 'vehicle_photo', 'permit'];
     if (!allowed.includes(body.docType)) {
       throw new HttpError(400, 'Invalid document type', 'invalid_doc_type');
     }
@@ -704,18 +704,65 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     const masked = rawNum.length > 4
       ? `${'*'.repeat(rawNum.length - 4)}${rawNum.slice(-4)}`
       : rawNum;
-    const id = crypto.randomUUID();
+    const fileRef = body.fileRef ? String(body.fileRef) : null;
     const now = new Date().toISOString();
-    db.prepare(`
-      INSERT INTO documents (id, user_id, doc_type, doc_number_masked, file_ref, status, created_at)
-      VALUES (?, ?, ?, ?, ?, 'pending', ?)
-    `).run(id, user.id, body.docType, masked, body.fileRef || null, now);
+
+    const existing = db.prepare(`
+      SELECT id FROM documents WHERE user_id = ? AND doc_type = ? ORDER BY created_at DESC LIMIT 1
+    `).get(user.id, body.docType);
+
+    let id;
+    if (existing) {
+      id = existing.id;
+      db.prepare(`
+        UPDATE documents SET doc_number_masked = ?, file_ref = COALESCE(?, file_ref),
+          status = 'pending', reviewer_note = NULL, created_at = ?
+        WHERE id = ?
+      `).run(masked || null, fileRef, now, id);
+    } else {
+      id = crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO documents (id, user_id, doc_type, doc_number_masked, file_ref, status, created_at)
+        VALUES (?, ?, ?, ?, ?, 'pending', ?)
+      `).run(id, user.id, body.docType, masked || null, fileRef, now);
+    }
 
     return {
       status: 201,
       payload: {
         ok: true,
-        document: { id, docType: body.docType, docNumberMasked: masked, status: 'pending', createdAt: now },
+        document: {
+          id,
+          docType: body.docType,
+          docNumberMasked: masked,
+          fileRef,
+          status: 'pending',
+          createdAt: now,
+        },
+      },
+    };
+  }
+
+  // GET /api/users/documents — Fetch all uploaded KYC & vehicle documents with previews
+  if (method === 'GET' && pathname === '/api/users/documents') {
+    const user = requireAuth(db, req);
+    const docs = db.prepare(`
+      SELECT id, doc_type, doc_number_masked, file_ref, status, reviewer_note, created_at
+      FROM documents WHERE user_id = ? ORDER BY created_at DESC
+    `).all(user.id);
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        documents: docs.map((d) => ({
+          id: d.id,
+          docType: d.doc_type,
+          docNumberMasked: d.doc_number_masked,
+          fileRef: d.file_ref,
+          status: d.status,
+          reviewerNote: d.reviewer_note,
+          createdAt: d.created_at,
+        })),
       },
     };
   }

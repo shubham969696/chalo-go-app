@@ -12,6 +12,8 @@ const { handlePaymentRoutes } = require('./routes/payments');
 const { handleLocationRoutes } = require('./routes/location');
 const { handleMapsRoutes } = require('./routes/maps');
 const { handleUtilsRoutes } = require('./routes/utils');
+const { handleNotificationRoutes } = require('./routes/notifications');
+const { handleChatRoutes } = require('./routes/chat');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
   const url = new URL(urlPath || '/', `http://${headers.host || 'localhost'}`);
@@ -48,6 +50,8 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
         razorpayConfigured: Boolean(config.razorpay.keyId && config.razorpay.keySecret),
         googleMapsConfigured: Boolean(config.googleMapsApiKey),
         geoapifyConfigured: Boolean(config.geoapifyApiKey),
+        broadcastNewRides: Boolean(config.broadcastNewRides),
+        emailOtpConfigured: Boolean(config.emailOtp && config.emailOtp.resendApiKey),
         fareVersion: config.fare.version,
         timestamp: new Date().toISOString(),
       },
@@ -64,7 +68,9 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
     (await handlePaymentRoutes(ctx)) ||
     (await handleLocationRoutes(ctx)) ||
     (await handleMapsRoutes(ctx)) ||
-    (await handleUtilsRoutes(ctx));
+    (await handleUtilsRoutes(ctx)) ||
+    (await handleNotificationRoutes(ctx)) ||
+    (await handleChatRoutes(ctx));
 
   if (!result) {
     throw new HttpError(404, `Route not found: ${upperMethod} ${pathname}`, 'not_found');

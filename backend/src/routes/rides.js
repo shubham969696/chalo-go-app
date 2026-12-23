@@ -10,6 +10,8 @@ const {
 } = require('../utils/geo');
 const { calculateRideFare } = require('../utils/fare');
 const { HttpError, requireAuth, generateOtp, publicUserSnippet } = require('../utils/http');
+const { createNotification } = require('./notifications');
+const { addSystemWelcomeMessage } = require('./chat');
 
 function loadRideWithExtras(db, rideRow) {
   if (!rideRow) return null;
@@ -75,8 +77,8 @@ function hydrateBooking(db, row, includeOtp = false) {
   return {
     id: row.id,
     rideId: row.ride_id,
-    rider: publicUserSnippet(rider),
-    driver: publicUserSnippet(driver),
+    rider: publicUserSnippet(rider, { includePhone: true }),
+    driver: publicUserSnippet(driver, { includePhone: true }),
     vehicleType: ride ? ride.vehicle_type : null,
     departureTime: ride ? ride.departure_time : null,
     pickupName: row.pickup_name,
@@ -205,6 +207,17 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
         entityId: rideId,
         newValue: { originName, destName, totalSeats, suggestedFare: fareCalc.totalAmount },
       });
+
+      // Starting/pilot broadcast: notify ALL phones with the app when a new ride is posted!
+      if (config.broadcastNewRides) {
+        createNotification(db, {
+          userId: '*',
+          type: 'new_ride',
+          title: 'नई राइड उपलब्ध है! 🚗',
+          body: `${originName} → ${destName} · ${user.name || 'Chalo Go Driver'} · ₹${Math.round(fareCalc.totalAmount)}`,
+          data: { rideId, originName, destName, fare: fareCalc.totalAmount, driverName: user.name || 'Driver' },
+        });
+      }
     });
 
     const rideRow = db.prepare('SELECT * FROM rides WHERE id = ?').get(rideId);
@@ -395,6 +408,14 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
         newValue: { rideId, seats, totalAmount: fare.totalAmount },
       });
 
+      createNotification(db, {
+        userId: ride.driver_id,
+        type: 'ride_request',
+        title: 'नया राइड अनुरोध आया! 🔔',
+        body: `${user.name || 'यात्री'}: ${pickupName} → ${dropName} (${seats} सीट · ₹${Math.round(fare.totalAmount)})`,
+        data: { bookingType: 'ride', bookingId },
+      });
+
       return db.prepare('SELECT * FROM ride_bookings WHERE id = ?').get(bookingId);
     });
 
@@ -459,6 +480,23 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
         entityId: bookingId,
         oldValue: { status: booking.status, availableSeats: ride.available_seats },
         newValue: { status: 'payment_pending', availableSeats: newSeats },
+      });
+
+      // Auto-send a friendly welcome message into the booking chat + notify rider!
+      const riderRow = db.prepare('SELECT name FROM users WHERE id = ?').get(booking.rider_id);
+      const driverName = user.name || 'ड्राइवर';
+      const riderName = riderRow?.name || 'यात्री';
+      addSystemWelcomeMessage(db, {
+        bookingType: 'ride',
+        bookingId,
+        message: `नमस्ते ${riderName} जी! 🎉 आपकी राइड (${booking.pickup_name} → ${booking.drop_name}) ${driverName} ने स्वीकार कर ली है। आप दोनों यहाँ सीधे चैट कर सकते हैं या ऊपर कॉल बटन से बात कर सकते हैं। सुरक्षित यात्रा! 🚗`,
+      });
+      createNotification(db, {
+        userId: booking.rider_id,
+        type: 'ride_accepted',
+        title: 'आपकी राइड स्वीकार हो गई! 🎉',
+        body: `${driverName}: ${booking.pickup_name} → ${booking.drop_name} · चैट व कॉल अब चालू हैं।`,
+        data: { bookingType: 'ride', bookingId },
       });
 
       return db.prepare('SELECT * FROM ride_bookings WHERE id = ?').get(bookingId);

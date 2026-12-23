@@ -115,6 +115,8 @@ function sanitizeUser(u) {
     phone: u.phone,
     name: u.name,
     email: u.email,
+    gender: u.gender || null,
+    authProvider: u.auth_provider || 'phone',
     photoUrl: u.photo_url,
     language: u.language,
     roleFlags: u.role_flags ? u.role_flags.split(',') : ['rider', 'sender'],
@@ -129,15 +131,19 @@ function sanitizeUser(u) {
   };
 }
 
-function publicUserSnippet(u) {
+function publicUserSnippet(u, { includePhone = false } = {}) {
   if (!u) return null;
-  return {
+  const out = {
     id: u.id,
     name: u.name || 'Chalo Go User',
     photoUrl: u.photo_url,
     ratingAvg: Number(u.rating_avg || 5.0),
     ratingCount: Number(u.rating_count || 0),
   };
+  if (includePhone && u.phone && !String(u.phone).startsWith('pending:')) {
+    out.phone = u.phone;
+  }
+  return out;
 }
 
 module.exports = {

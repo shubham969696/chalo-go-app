@@ -6,6 +6,8 @@ const { runTransaction, writeAudit } = require('../db');
 const { estimateRoadDistanceKm, evaluateRouteMatch } = require('../utils/geo');
 const { calculateParcelFare } = require('../utils/fare');
 const { HttpError, requireAuth, generateOtp, publicUserSnippet } = require('../utils/http');
+const { createNotification } = require('./notifications');
+const { addSystemWelcomeMessage } = require('./chat');
 
 function hydrateParcel(db, row, roleView = 'public') {
   const sender = db.prepare('SELECT * FROM users WHERE id = ?').get(row.sender_id);
@@ -17,8 +19,8 @@ function hydrateParcel(db, row, roleView = 'public') {
 
   return {
     id: row.id,
-    sender: publicUserSnippet(sender),
-    carrier: carrier ? publicUserSnippet(carrier) : null,
+    sender: publicUserSnippet(sender, { includePhone: roleView !== 'public' }),
+    carrier: carrier ? publicUserSnippet(carrier, { includePhone: roleView !== 'public' }) : null,
     matchedRideId: row.matched_ride_id,
     pickupName: row.pickup_name,
     pickupLat: row.pickup_lat,
@@ -267,6 +269,21 @@ async function handleParcelRoutes({ db, method, pathname, req, body, url }) {
         entityId: parcelId,
         oldValue: { status: parcel.status },
         newValue: { status: 'pickup_pending', carrierId: user.id },
+      });
+
+      // Auto-send warm welcome message into parcel chat + notify sender
+      const carrierName = user.name || 'कैरियर';
+      addSystemWelcomeMessage(db, {
+        bookingType: 'parcel',
+        bookingId: parcelId,
+        message: `नमस्ते! 📦 आपका पार्सल (${parcel.pickup_name} → ${parcel.drop_name}) ${carrierName} ने स्वीकार कर लिया है। पिकअप और समय के बारे में आप यहाँ सीधे चैट या कॉल कर सकते हैं।`,
+      });
+      createNotification(db, {
+        userId: parcel.sender_id,
+        type: 'parcel_accepted',
+        title: 'पार्सल स्वीकार हो गया! 📦',
+        body: `${carrierName}: ${parcel.pickup_name} → ${parcel.drop_name} · चैट व कॉल अब चालू हैं।`,
+        data: { bookingType: 'parcel', bookingId: parcelId },
       });
 
       return db.prepare('SELECT * FROM parcels WHERE id = ?').get(parcelId);

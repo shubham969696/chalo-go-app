@@ -68,6 +68,238 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     };
   }
 
+  // POST /api/auth/google-login — Google Sign-In via Firebase ID Token (name/gender/phone collected if missing)
+  if (method === 'POST' && pathname === '/api/auth/google-login') {
+    const idToken = String(body.idToken || '').trim();
+    const verified = await verifyFirebaseIdToken(idToken, config.firebaseProjectId);
+    const email = String(verified.email || body.email || '').trim().toLowerCase();
+    const fbUid = String(verified.uid || '');
+    if (!email && !fbUid) {
+      throw new HttpError(400, 'Google अकाउंट की जानकारी नहीं मिली।', 'invalid_google_token');
+    }
+
+    const now = new Date().toISOString();
+    let user = db.prepare('SELECT * FROM users WHERE firebase_uid = ? OR (email IS NOT NULL AND lower(email) = ?)').get(fbUid, email);
+    let isNewUser = false;
+    if (!user) {
+      isNewUser = true;
+      const userId = crypto.randomUUID();
+      const pendingPhone = `pending:${userId.slice(0, 12)}`;
+      db.prepare(`
+        INSERT INTO users (id, phone, name, email, photo_url, language, auth_provider, firebase_uid, role_flags, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'google', ?, 'rider,sender', 'active', ?, ?)
+      `).run(
+        userId,
+        pendingPhone,
+        body.name || null,
+        email || null,
+        body.photoUrl || null,
+        body.language === 'en' ? 'en' : 'hi',
+        fbUid,
+        now,
+        now
+      );
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+      writeAudit(db, {
+        actorId: userId,
+        action: 'user.registered_google',
+        entityType: 'user',
+        entityId: userId,
+        newValue: { email, firebaseUid: fbUid },
+      });
+    } else if (!user.firebase_uid && fbUid) {
+      db.prepare('UPDATE users SET firebase_uid = ?, updated_at = ? WHERE id = ?').run(fbUid, now, user.id);
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    }
+
+    if (user.status !== 'active') {
+      throw new HttpError(403, 'आपका अकाउंट निष्क्रिय है। सपोर्ट से संपर्क करें।', 'account_blocked');
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const sessionExpiry = new Date(Date.now() + config.sessionTtlDays * 86400 * 1000).toISOString();
+    db.prepare(`
+      INSERT INTO sessions (token_hash, user_id, device_info, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(sha256(token), user.id, String(body.deviceInfo || 'android-google'), sessionExpiry, now);
+
+    const hasValidPhone = user.phone && !String(user.phone).startsWith('pending:');
+    const needsProfile = !hasValidPhone || !user.name || !user.gender || !user.terms_accepted_at;
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        isNewUser,
+        needsProfile,
+        authProvider: 'google',
+        token,
+        expiresAt: sessionExpiry,
+        user: sanitizeUser(user),
+      },
+    };
+  }
+
+  // POST /api/auth/email-otp/send — Send 6-digit OTP to user's Gmail/Email (Resend API when configured)
+  if (method === 'POST' && pathname === '/api/auth/email-otp/send') {
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new HttpError(400, 'सही Gmail / Email ID दर्ज करें।', 'invalid_email');
+    }
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const code = generateOtp(6);
+    const expiresAt = new Date(nowMs + config.otpTtlMinutes * 60 * 1000).toISOString();
+
+    db.prepare('UPDATE email_otps SET consumed_at = ? WHERE email = ? AND consumed_at IS NULL').run(nowIso, email);
+    db.prepare(`
+      INSERT INTO email_otps (id, email, code_hash, expires_at, attempts, created_at)
+      VALUES (?, ?, ?, ?, 0, ?)
+    `).run(crypto.randomUUID(), email, sha256(code), expiresAt, nowIso);
+
+    let sentLive = false;
+    if (config.emailOtp && config.emailOtp.resendApiKey) {
+      try {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${config.emailOtp.resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: config.emailOtp.fromEmail,
+            to: [email],
+            subject: 'Chalo Go लॉगिन OTP कोड',
+            html: `<div style="font-family:sans-serif;padding:18px;border:1px solid #e2e8f0;border-radius:12px"><h2>Chalo Go — चलो साथ, आगे बढ़ें!</h2><p>आपका 6 अंकों का लॉगिन OTP कोड है:</p><div style="font-size:32px;font-weight:800;letter-spacing:6px;color:#0B5ED7;margin:14px 0">${code}</div><p style="color:#64748b">यह कोड ${config.otpTtlMinutes} मिनट के लिए मान्य है। इसे किसी के साथ साझा न करें।</p></div>`,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        sentLive = res.ok;
+      } catch (_) {
+        sentLive = false;
+      }
+    }
+
+    const payload = {
+      ok: true,
+      email,
+      expiresAt,
+      emailSent: sentLive,
+      message: sentLive
+        ? `${email} पर OTP कोड भेज दिया गया है।`
+        : 'ईमेल सेवा (RESEND_API_KEY) अभी सर्वर पर सेट नहीं है — पायलट टेस्ट OTP नीचे दिया गया है।',
+    };
+    if (!sentLive) {
+      payload.devOtp = code;
+    }
+    return { status: 200, payload };
+  }
+
+  // POST /api/auth/email-otp/verify — Verify Gmail OTP + require mandatory 10-digit phone, name & gender!
+  if (method === 'POST' && pathname === '/api/auth/email-otp/verify') {
+    const email = String(body.email || '').trim().toLowerCase();
+    const otp = String(body.otp || '').trim();
+    const rawPhone = body.phone ? normalizePhone(body.phone) : '';
+    const name = body.name !== undefined ? String(body.name).trim().slice(0, 120) : '';
+    const gender = ['male', 'female', 'other'].includes(body.gender) ? body.gender : null;
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
+      throw new HttpError(400, 'सही Email ID और 6 अंकों का OTP दर्ज करें।', 'invalid_email_otp_input');
+    }
+
+    const record = db.prepare(`
+      SELECT * FROM email_otps WHERE email = ? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1
+    `).get(email);
+    if (!record) {
+      throw new HttpError(400, 'कोई सक्रिय ईमेल OTP नहीं मिला। कृपया नया कोड मंगाएँ।', 'otp_not_found');
+    }
+    if (Date.parse(record.expires_at) < Date.now()) {
+      throw new HttpError(400, 'OTP की समय सीमा समाप्त हो गई है।', 'otp_expired');
+    }
+    if (record.attempts >= config.otpMaxAttempts) {
+      throw new HttpError(429, 'अधिकतम प्रयास पूरे हो गए। नया OTP मंगाएँ।', 'otp_locked');
+    }
+    if (record.code_hash !== sha256(otp)) {
+      db.prepare('UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?').run(record.id);
+      throw new HttpError(400, 'गलत OTP। कृपया पुनः जाँचें।', 'otp_mismatch');
+    }
+
+    const now = new Date().toISOString();
+    let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+    if (!user && rawPhone) {
+      user = db.prepare('SELECT * FROM users WHERE phone = ?').get(rawPhone);
+    }
+
+    let isNewUser = false;
+    if (!user) {
+      if (!rawPhone) {
+        throw new HttpError(400, 'रजिस्ट्रेशन के लिए 10 अंकों का मोबाइल नंबर अनिवार्य है।', 'phone_required');
+      }
+      isNewUser = true;
+      const userId = crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO users (id, phone, name, email, gender, language, auth_provider, role_flags, status, terms_accepted_at, privacy_accepted_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'email', 'rider,sender', 'active', ?, ?, ?, ?)
+      `).run(
+        userId,
+        rawPhone,
+        name || null,
+        email,
+        gender,
+        body.language === 'en' ? 'en' : 'hi',
+        now,
+        now,
+        now,
+        now
+      );
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+      writeAudit(db, {
+        actorId: userId,
+        action: 'user.registered_email_otp',
+        entityType: 'user',
+        entityId: userId,
+        newValue: { email, phone: rawPhone, gender },
+      });
+    } else {
+      const nextPhone = rawPhone && String(user.phone).startsWith('pending:') ? rawPhone : user.phone;
+      db.prepare(`
+        UPDATE users SET email = COALESCE(email, ?), phone = ?, name = COALESCE(NULLIF(?, ''), name),
+          gender = COALESCE(?, gender), updated_at = ?
+        WHERE id = ?
+      `).run(email, nextPhone, name, gender, now, user.id);
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    }
+
+    db.prepare('UPDATE email_otps SET consumed_at = ? WHERE id = ?').run(now, record.id);
+
+    if (user.status !== 'active') {
+      throw new HttpError(403, 'आपका अकाउंट निष्क्रिय है। सपोर्ट से संपर्क करें।', 'account_blocked');
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const sessionExpiry = new Date(Date.now() + config.sessionTtlDays * 86400 * 1000).toISOString();
+    db.prepare(`
+      INSERT INTO sessions (token_hash, user_id, device_info, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(sha256(token), user.id, String(body.deviceInfo || 'android-email'), sessionExpiry, now);
+
+    const hasValidPhone = user.phone && !String(user.phone).startsWith('pending:');
+    const needsProfile = !hasValidPhone || !user.name || !user.gender;
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        isNewUser,
+        needsProfile,
+        authProvider: 'email',
+        token,
+        expiresAt: sessionExpiry,
+        user: sanitizeUser(user),
+      },
+    };
+  }
+
   // POST /api/auth/request-otp
   if (method === 'POST' && pathname === '/api/auth/request-otp') {
     if (config.authMode === 'firebase' && !config.exposeDevOtp) {
@@ -220,12 +452,25 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     };
   }
 
-  // PUT /api/users/me (update profile, language, consent)
+  // PUT /api/users/me (update profile, phone, gender, language, consent)
   if (method === 'PUT' && pathname === '/api/users/me') {
     const user = requireAuth(db, req);
     const now = new Date().toISOString();
     const name = body.name !== undefined ? String(body.name).trim().slice(0, 120) : user.name;
     const email = body.email !== undefined ? String(body.email).trim().slice(0, 160) : user.email;
+    const gender = ['male', 'female', 'other'].includes(body.gender) ? body.gender : user.gender;
+    let phone = user.phone;
+    if (body.phone !== undefined && String(body.phone).trim().length > 0) {
+      const normalized = normalizePhone(body.phone);
+      if (!normalized) {
+        throw new HttpError(400, 'सही 10 अंकों का मोबाइल नंबर दर्ज करें।', 'invalid_phone');
+      }
+      const conflict = db.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').get(normalized, user.id);
+      if (conflict) {
+        throw new HttpError(409, 'यह मोबाइल नंबर किसी अन्य अकाउंट से पहले ही जुड़ा हुआ है।', 'phone_already_used');
+      }
+      phone = normalized;
+    }
     const photoUrl = body.photoUrl !== undefined ? String(body.photoUrl).trim() : user.photo_url;
     const language = body.language === 'en' ? 'en' : body.language === 'hi' ? 'hi' : user.language;
     const termsAt = body.acceptTerms ? (user.terms_accepted_at || now) : user.terms_accepted_at;
@@ -235,10 +480,10 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       : user.role_flags;
 
     db.prepare(`
-      UPDATE users SET name = ?, email = ?, photo_url = ?, language = ?, role_flags = ?,
+      UPDATE users SET phone = ?, name = ?, email = ?, gender = ?, photo_url = ?, language = ?, role_flags = ?,
         terms_accepted_at = ?, privacy_accepted_at = ?, updated_at = ?
       WHERE id = ?
-    `).run(name, email, photoUrl, language, roleFlags, termsAt, privacyAt, now, user.id);
+    `).run(phone, name, email, gender, photoUrl, language, roleFlags, termsAt, privacyAt, now, user.id);
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
     writeAudit(db, {

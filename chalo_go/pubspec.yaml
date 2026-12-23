@@ -20,6 +20,8 @@ dependencies:
   geolocator: ^14.2.0
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
+  flutter_local_notifications: ^23.2.0
+  google_sign_in: ^7.2.0
 
 dev_dependencies:
   flutter_test:
@@ -28,3 +30,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/chalogo_logo.png

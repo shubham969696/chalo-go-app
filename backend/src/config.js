@@ -81,6 +81,15 @@ module.exports = {
   // Optional Geoapify API Key (free tier from public-apis — better autocomplete than Nominatim!)
   geoapifyApiKey: process.env.GEOAPIFY_API_KEY || '',
 
+  // Pilot Broadcast: notify ALL users when someone offers a new ride (turn 'false' later!)
+  broadcastNewRides: process.env.BROADCAST_NEW_RIDES !== 'false',
+
+  // Optional Resend Email API for real Gmail OTP delivery (free tier: 100 emails/day, no card)
+  emailOtp: {
+    resendApiKey: process.env.RESEND_API_KEY || '',
+    fromEmail: process.env.EMAIL_FROM || 'Chalo Go <onboarding@resend.dev>',
+  },
+
   // In-App Auto-Update Metadata (configure in Render Environment whenever releasing a new APK)
   appUpdate: {
     latestVersion: process.env.APP_LATEST_VERSION || '1.0.0',

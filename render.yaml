@@ -44,6 +44,14 @@ services:
       # Optional Geoapify API Key (free autocomplete upgrade between Google & OSM)
       - key: GEOAPIFY_API_KEY
         sync: false
+      # Broadcast notifications to all installed phones when someone offers a ride (pilot)
+      - key: BROADCAST_NEW_RIDES
+        value: "true"
+      # Optional Resend API Key for real Gmail OTP delivery
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       # In-App Auto-Update metadata (optional; configure when publishing a new APK)
       - key: APP_LATEST_VERSION
         sync: false

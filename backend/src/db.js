@@ -345,7 +345,71 @@ function createDatabase(dbPath = config.dbPath) {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (booking_type, booking_id, user_id)
     );
+
+    -- 14. Email OTP codes (for Gmail OTP login with zero Firebase Blaze dependency)
+    CREATE TABLE IF NOT EXISTS email_otps (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_otp_lookup ON email_otps(email, created_at);
+
+    -- 15. Notifications (user_id = '*' broadcasts to ALL installed phones during pilot!)
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL, -- specific user.id OR '*' for global broadcast
+      type TEXT NOT NULL, -- new_ride | ride_accepted | chat_message | parcel_accepted | system
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      data_json TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS notification_reads (
+      notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      read_at TEXT NOT NULL,
+      PRIMARY KEY (notification_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS device_tokens (
+      token TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      platform TEXT NOT NULL DEFAULT 'android',
+      updated_at TEXT NOT NULL
+    );
+
+    -- 16. In-App Ride / Parcel Chat Messages (with automatic welcome message on accept!)
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY,
+      booking_type TEXT NOT NULL, -- ride | parcel
+      booking_id TEXT NOT NULL,
+      sender_id TEXT, -- NULL for system welcome message
+      sender_role TEXT NOT NULL, -- driver | rider | carrier | sender | system
+      sender_name TEXT NOT NULL,
+      message TEXT NOT NULL,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_booking ON chat_messages(booking_type, booking_id, created_at);
   `);
+
+  // Safe additive column migrations for existing users table
+  const userCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!userCols.has('gender')) {
+    db.exec('ALTER TABLE users ADD COLUMN gender TEXT;');
+  }
+  if (!userCols.has('auth_provider')) {
+    db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'phone';");
+  }
+  if (!userCols.has('firebase_uid')) {
+    db.exec('ALTER TABLE users ADD COLUMN firebase_uid TEXT;');
+  }
 
   return db;
 }

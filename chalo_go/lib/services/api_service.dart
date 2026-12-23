@@ -250,6 +250,127 @@ class ApiService extends ChangeNotifier {
     return data['needsProfile'] == true || data['isNewUser'] == true;
   }
 
+  // ---------- SEPARATE SIGN UP & 2-STEP LOGIN (Email/Phone + Password -> Mandatory Gmail OTP) ----------
+  Future<Map<String, dynamic>> signupStart({
+    required String name,
+    required String email,
+    required String phone,
+    required String gender,
+    required String password,
+  }) async {
+    if (demoMode) {
+      return {
+        'ok': true,
+        'email': email,
+        'maskedEmail': email,
+        'emailSent': false,
+        'devOtp': '123456',
+        'message': 'डेमो साइनअप OTP: 123456',
+      };
+    }
+    return _post('/api/auth/signup/start', {
+      'name': name,
+      'email': email,
+      'phone': phone,
+      'gender': gender,
+      'password': password,
+      'language': language,
+    });
+  }
+
+  Future<void> signupVerify({
+    required String name,
+    required String email,
+    required String phone,
+    required String gender,
+    required String password,
+    required String otp,
+  }) async {
+    if (demoMode) {
+      token = 'demo-token';
+      user = UserProfile(
+        id: 'demo-me',
+        phone: '+91$phone',
+        name: name,
+        email: email,
+        gender: gender,
+        authProvider: 'email_password',
+        language: language,
+        termsAccepted: true,
+        walletBalance: _demoWallet,
+      );
+      notifyListeners();
+      return;
+    }
+    final data = await _post('/api/auth/signup/verify', {
+      'name': name,
+      'email': email,
+      'phone': phone,
+      'gender': gender,
+      'password': password,
+      'otp': otp,
+      'language': language,
+    });
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    demoMode = false;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> loginStart({
+    required String identifier,
+    required String password,
+  }) async {
+    if (demoMode) {
+      return {
+        'ok': true,
+        'email': identifier.contains('@') ? identifier : 'demo@gmail.com',
+        'maskedEmail': identifier.contains('@') ? identifier : 'de***@gmail.com',
+        'emailSent': false,
+        'devOtp': '123456',
+        'message': 'डेमो लॉगिन OTP: 123456',
+      };
+    }
+    return _post('/api/auth/login/start', {
+      'identifier': identifier,
+      'password': password,
+    });
+  }
+
+  Future<void> loginVerify({
+    required String email,
+    required String otp,
+  }) async {
+    if (demoMode) {
+      token = 'demo-token';
+      user = UserProfile(
+        id: 'demo-me',
+        phone: '+919876543210',
+        name: 'डेमो यूज़र',
+        email: email,
+        gender: 'male',
+        authProvider: 'email_password',
+        language: language,
+        termsAccepted: true,
+        walletBalance: _demoWallet,
+      );
+      notifyListeners();
+      return;
+    }
+    final data = await _post('/api/auth/login/verify', {
+      'email': email,
+      'otp': otp,
+    });
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    demoMode = false;
+    notifyListeners();
+  }
+
   Future<Map<String, dynamic>> sendEmailOtp(String email) async {
     if (demoMode) {
       return {'ok': true, 'emailSent': false, 'devOtp': '123456', 'message': 'डेमो OTP: 123456'};

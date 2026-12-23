@@ -7,10 +7,10 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 
-/// Enhanced Login Screen supporting:
-///  1. Mobile Number + SMS OTP (Firebase Phone Auth / Pilot Demo)
-///  2. Gmail / Email OTP (with mandatory 10-digit mobile number, Name & Gender!)
-///  3. Google Sign-In button (Firebase Google Auth -> redirects to ProfileSetup for mandatory mobile/gender!)
+/// Separate Login & Sign Up auth screen:
+///  - **Login (लॉगिन):** Gmail OR Mobile Number + Password -> MANDATORY OTP sent strictly to Gmail!
+///  - **Sign Up (नया अकाउंट):** Name + Gmail + Mobile Number (NO SMS OTP!) + Gender + Password -> Gmail OTP!
+///  - Plus optional Google Sign-In button.
 class LoginScreen extends StatefulWidget {
   final ApiService api;
   final VoidCallback onSuccess;
@@ -30,53 +30,53 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  // Default to Gmail OTP (1) — mobile SMS OTP is NOT required, only Gmail OTP + mandatory phone number!
-  int _tab = 1;
+  // false = Login (returning user), true = Sign Up (new account)
+  bool _isSignup = false;
+  bool _otpStep = false;
+  bool _hidePassword = true;
 
-  final _phoneCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _nameCtrl = TextEditingController();
+  final _identifierCtrl = TextEditingController(); // Login: Gmail OR Mobile Number
+  final _nameCtrl = TextEditingController();       // Sign Up: Full Name
+  final _emailCtrl = TextEditingController();      // Sign Up: Gmail ID
+  final _phoneCtrl = TextEditingController();      // Sign Up: 10-digit Mobile (NO SMS OTP)
+  final _passwordCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
   final _otpFocus = FocusNode();
-  String _gender = 'male';
 
-  bool _otpSent = false;
+  String _gender = 'male';
+  String _pendingEmail = '';
+  String _maskedEmail = '';
+  String? _devOtp;
+  String? _infoMsg;
+  String? _error;
   bool _loading = false;
   bool _googleLoading = false;
-  String? _devOtp;
-  String? _verificationId;
-  int? _resendToken;
-  String? _error;
-  String? _infoMsg;
 
   @override
   void dispose() {
-    _phoneCtrl.dispose();
-    _emailCtrl.dispose();
+    _identifierCtrl.dispose();
     _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
+    _passwordCtrl.dispose();
     _otpCtrl.dispose();
     _otpFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _completeWithFirebaseUser(User? fbUser) async {
-    if (fbUser == null) throw Exception('Firebase लॉगिन पूरा नहीं हुआ।');
-    final idToken = await fbUser.getIdToken(true);
-    if (idToken == null || idToken.isEmpty) {
-      throw Exception('Firebase ID टोकन प्राप्त नहीं हुआ।');
-    }
-    final isNew = await widget.api.firebaseLogin(idToken: idToken);
-    if (!mounted) return;
-    if (isNew || widget.api.user?.name == null || widget.api.user?.gender == null || widget.api.user?.termsAccepted == false) {
-      widget.onNeedsProfile();
-    } else {
-      widget.onSuccess();
-    }
+  void _switchMode(bool toSignup) {
+    setState(() {
+      _isSignup = toSignup;
+      _otpStep = false;
+      _otpCtrl.clear();
+      _devOtp = null;
+      _infoMsg = null;
+      _error = null;
+    });
   }
 
   Future<void> _signInWithGoogle() async {
     if (widget.api.demoMode) {
-      widget.api.user = null;
       setState(() => _error = 'Google लॉगिन के लिए ऑफ़लाइन डेमो मोड बंद करें।');
       return;
     }
@@ -90,13 +90,13 @@ class _LoginScreenState extends State<LoginScreen> {
       final account = await GoogleSignIn.instance.authenticate();
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
-        throw Exception('Google टोकन प्राप्त नहीं हुआ। कृपया Firebase Console में Google Sign-In चालू करें।');
+        throw Exception('Google टोकन नहीं मिला।');
       }
       final credential = GoogleAuthProvider.credential(idToken: idToken);
       final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
       final fbToken = await userCred.user?.getIdToken(true);
       if (fbToken == null || fbToken.isEmpty) {
-        throw Exception('Firebase Google टोकन प्राप्त नहीं हुआ।');
+        throw Exception('Firebase टोकन प्राप्त नहीं हुआ।');
       }
       final needsProfile = await widget.api.googleLogin(
         idToken: fbToken,
@@ -116,59 +116,57 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() {
         _error = msg.contains('canceled') || msg.contains('cancelled')
             ? 'Google लॉगिन रद्द किया गया।'
-            : 'Google लॉगिन शुरू नहीं हो सका। सुनिश्चित करें कि Firebase में Google Sign-In चालू है।\n($msg)';
+            : 'Google लॉगिन नहीं हो सका: $msg';
       });
     } finally {
       if (mounted) setState(() => _googleLoading = false);
     }
   }
 
-  String _mapFirebaseError(FirebaseAuthException e) {
-    switch (e.code) {
-      case 'invalid-phone-number':
-        return 'अमान्य मोबाइल नंबर। कृपया सही 10 अंकों का नंबर दर्ज करें।';
-      case 'too-many-requests':
-        return 'बहुत अधिक प्रयास हुए। कृपया कुछ देर बाद दोबारा कोशिश करें।';
-      case 'invalid-verification-code':
-        return 'गलत OTP। कृपया 6 अंकों का सही कोड जाँचें।';
-      case 'session-expired':
-        return 'OTP की समय-सीमा समाप्त हो गई। कृपया नया कोड भेजें।';
-      case 'network-request-failed':
-        return 'इंटरनेट कनेक्शन उपलब्ध नहीं है।';
-      default:
-        return e.message ?? 'OTP सत्यापन में समस्या आई (${e.code})।';
-    }
-  }
-
-  Future<void> _sendOtp() async {
+  Future<void> _submitStep1() async {
     setState(() {
       _error = null;
       _infoMsg = null;
       _devOtp = null;
     });
 
-    // Tab 1: Gmail / Email OTP
-    if (_tab == 1) {
-      final email = _emailCtrl.text.trim();
+    if (_isSignup) {
+      final name = _nameCtrl.text.trim();
+      final email = _emailCtrl.text.trim().toLowerCase();
       final phone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+      final password = _passwordCtrl.text;
+
+      if (name.isEmpty) {
+        setState(() => _error = 'कृपया अपना पूरा नाम लिखें।');
+        return;
+      }
       if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
         setState(() => _error = 'कृपया सही Gmail / Email ID दर्ज करें।');
         return;
       }
       if (phone.length != 10) {
-        setState(() => _error = 'कृपया 10 अंकों का सही मोबाइल नंबर दर्ज करें (अनिवार्य)।');
+        setState(() => _error = 'कृपया 10 अंकों का सही मोबाइल नंबर दर्ज करें।');
         return;
       }
-      if (_nameCtrl.text.trim().isEmpty) {
-        setState(() => _error = 'कृपया अपना पूरा नाम लिखें।');
+      if (password.length < 6) {
+        setState(() => _error = 'पासवर्ड कम से कम 6 अक्षरों का रखें।');
         return;
       }
+
       setState(() => _loading = true);
       try {
-        final data = await widget.api.sendEmailOtp(email);
+        final data = await widget.api.signupStart(
+          name: name,
+          email: email,
+          phone: phone,
+          gender: _gender,
+          password: password,
+        );
         if (!mounted) return;
         setState(() {
-          _otpSent = true;
+          _otpStep = true;
+          _pendingEmail = data['email']?.toString() ?? email;
+          _maskedEmail = data['maskedEmail']?.toString() ?? email;
           _devOtp = data['devOtp']?.toString();
           _infoMsg = data['message']?.toString();
           if (_devOtp != null) _otpCtrl.text = _devOtp!;
@@ -179,145 +177,62 @@ class _LoginScreenState extends State<LoginScreen> {
       } finally {
         if (mounted) setState(() => _loading = false);
       }
-      return;
-    }
-
-    // Tab 0: Mobile OTP (original Firebase flow)
-    final phone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-    if (phone.length != 10) {
-      setState(() => _error = 'कृपया 10 अंकों का सही मोबाइल नंबर दर्ज करें।');
-      return;
-    }
-    setState(() => _loading = true);
-
-    if (!widget.api.demoMode && widget.api.firebaseReady) {
-      try {
-        await FirebaseAuth.instance.verifyPhoneNumber(
-          phoneNumber: '+91$phone',
-          forceResendingToken: _resendToken,
-          timeout: const Duration(seconds: 60),
-          verificationCompleted: (PhoneAuthCredential credential) async {
-            try {
-              final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
-              await _completeWithFirebaseUser(userCred.user);
-            } on FirebaseAuthException catch (e) {
-              if (mounted) setState(() => _error = _mapFirebaseError(e));
-            } catch (e) {
-              if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-            } finally {
-              if (mounted) setState(() => _loading = false);
-            }
-          },
-          verificationFailed: (FirebaseAuthException e) {
-            if (mounted) {
-              setState(() {
-                _error = _mapFirebaseError(e);
-                _loading = false;
-              });
-            }
-          },
-          codeSent: (String verificationId, int? resendToken) {
-            if (mounted) {
-              setState(() {
-                _verificationId = verificationId;
-                _resendToken = resendToken;
-                _otpSent = true;
-                _loading = false;
-              });
-              _otpFocus.requestFocus();
-            }
-          },
-          codeAutoRetrievalTimeout: (String verificationId) {
-            _verificationId = verificationId;
-          },
-        );
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _error = e.toString().replaceFirst('Exception: ', '');
-            _loading = false;
-          });
-        }
+    } else {
+      final identifier = _identifierCtrl.text.trim();
+      final password = _passwordCtrl.text;
+      if (identifier.isEmpty || password.isEmpty) {
+        setState(() => _error = 'Gmail ID या मोबाइल नंबर और पासवर्ड दोनों डालें।');
+        return;
       }
-      return;
-    }
 
-    try {
-      final devCode = await widget.api.requestOtp(phone);
-      setState(() {
-        _otpSent = true;
-        _devOtp = devCode;
-        if (devCode != null) _otpCtrl.text = devCode;
-      });
-    } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      setState(() => _loading = true);
+      try {
+        final data = await widget.api.loginStart(identifier: identifier, password: password);
+        if (!mounted) return;
+        setState(() {
+          _otpStep = true;
+          _pendingEmail = data['email']?.toString() ?? identifier;
+          _maskedEmail = data['maskedEmail']?.toString() ?? _pendingEmail;
+          _devOtp = data['devOtp']?.toString();
+          _infoMsg = data['message']?.toString();
+          if (_devOtp != null) _otpCtrl.text = _devOtp!;
+        });
+        _otpFocus.requestFocus();
+      } catch (e) {
+        if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
     }
   }
 
-  Future<void> _verify() async {
-    final phone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+  Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
     if (otp.length != 6) {
-      setState(() => _error = '6 अंकों का कोड दर्ज करें।');
+      setState(() => _error = 'कृपया Gmail पर आया 6 अंकों का OTP दर्ज करें।');
       return;
     }
     setState(() {
       _loading = true;
       _error = null;
     });
-
-    if (_tab == 1) {
-      try {
-        final needsProfile = await widget.api.verifyEmailOtp(
-          email: _emailCtrl.text.trim(),
-          otp: otp,
-          phone: phone,
-          name: _nameCtrl.text.trim(),
-          gender: _gender,
-        );
-        if (!mounted) return;
-        if (needsProfile) {
-          widget.onNeedsProfile();
-        } else {
-          widget.onSuccess();
-        }
-      } catch (e) {
-        if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-      } finally {
-        if (mounted) setState(() => _loading = false);
-      }
-      return;
-    }
-
-    if (!widget.api.demoMode && widget.api.firebaseReady && _verificationId != null) {
-      try {
-        final credential = PhoneAuthProvider.credential(
-          verificationId: _verificationId!,
-          smsCode: otp,
-        );
-        final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
-        await _completeWithFirebaseUser(userCred.user);
-      } on FirebaseAuthException catch (e) {
-        if (mounted) setState(() => _error = _mapFirebaseError(e));
-      } catch (e) {
-        if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-      } finally {
-        if (mounted) setState(() => _loading = false);
-      }
-      return;
-    }
-
     try {
-      final isNew = await widget.api.verifyOtp(phone, otp);
-      if (isNew || widget.api.user?.name == null || widget.api.user?.gender == null || widget.api.user?.termsAccepted == false) {
-        widget.onNeedsProfile();
+      if (_isSignup) {
+        await widget.api.signupVerify(
+          name: _nameCtrl.text.trim(),
+          email: _emailCtrl.text.trim().toLowerCase(),
+          phone: _phoneCtrl.text.replaceAll(RegExp(r'\D'), ''),
+          gender: _gender,
+          password: _passwordCtrl.text,
+          otp: otp,
+        );
       } else {
-        widget.onSuccess();
+        await widget.api.loginVerify(email: _pendingEmail, otp: otp);
       }
+      if (!mounted) return;
+      widget.onSuccess();
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -388,15 +303,14 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 FigmaTopBar(
-                  eyebrow: _otpSent
-                      ? (s.isHi ? '04  /  Gmail सत्यापन' : '04  /  Verify Email OTP')
-                      : (s.isHi ? '03  /  लॉगिन' : '03  /  Login'),
-                  onBack: _otpSent
+                  eyebrow: _otpStep
+                      ? '04  /  Gmail OTP सत्यापन'
+                      : (_isSignup ? '03  /  नया अकाउंट (Sign Up)' : '03  /  लॉगिन (Login)'),
+                  onBack: _otpStep
                       ? () => setState(() {
-                            _otpSent = false;
+                            _otpStep = false;
                             _otpCtrl.clear();
                             _error = null;
-                            _infoMsg = null;
                           })
                       : widget.onBack,
                   trailing: TextButton(
@@ -428,11 +342,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                _otpSent
-                                    ? (s.isHi ? 'Gmail OTP कोड डालें' : 'Enter Gmail OTP')
-                                    : (_tab == 1
-                                        ? (s.isHi ? 'Gmail और मोबाइल से लॉगिन' : 'Login with Gmail & Mobile')
-                                        : (s.isHi ? 'अपना मोबाइल नंबर डालें' : 'Enter your mobile number')),
+                                _otpStep
+                                    ? 'Gmail OTP कोड डालें'
+                                    : (_isSignup ? 'नया अकाउंट बनाएँ' : 'अकाउंट में लॉगिन करें'),
                                 style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: AppTheme.textDark),
                               ),
                             ),
@@ -440,8 +352,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 14),
 
-                        if (!_otpSent) ...[
-                          // Switch: Mobile OTP <-> Gmail OTP
+                        if (!_otpStep) ...[
+                          // Separate Switch: Login <-> Sign Up
                           LiquidGlassCard(
                             radius: 16,
                             opacity: 0.72,
@@ -450,22 +362,18 @@ class _LoginScreenState extends State<LoginScreen> {
                               children: [
                                 Expanded(
                                   child: _AuthTabBtn(
-                                    active: _tab == 1,
-                                    label: 'Gmail पर OTP (मुख्य)',
-                                    onTap: () => setState(() {
-                                      _tab = 1;
-                                      _error = null;
-                                    }),
+                                    active: !_isSignup,
+                                    label: 'लॉगिन (Login)',
+                                    activeColor: const Color(0xFF006BD6),
+                                    onTap: () => _switchMode(false),
                                   ),
                                 ),
                                 Expanded(
                                   child: _AuthTabBtn(
-                                    active: _tab == 0,
-                                    label: 'मोबाइल SMS',
-                                    onTap: () => setState(() {
-                                      _tab = 0;
-                                      _error = null;
-                                    }),
+                                    active: _isSignup,
+                                    label: 'साइनअप (Sign Up)',
+                                    activeColor: const Color(0xFFFF7A00),
+                                    onTap: () => _switchMode(true),
                                   ),
                                 ),
                               ],
@@ -475,11 +383,41 @@ class _LoginScreenState extends State<LoginScreen> {
 
                           LiquidGlassCard(
                             radius: 22,
-                            opacity: 0.80,
+                            opacity: 0.82,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (_tab == 1) ...[
+                                if (!_isSignup) ...[
+                                  // LOGIN: Gmail OR Mobile + Password -> Gmail OTP!
+                                  TextField(
+                                    controller: _identifierCtrl,
+                                    keyboardType: TextInputType.emailAddress,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Gmail ID या मोबाइल नंबर *',
+                                      hintText: 'example@gmail.com या 9876543210',
+                                      prefixIcon: Icon(Icons.person_outline, color: AppTheme.textMuted),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _passwordCtrl,
+                                    obscureText: _hidePassword,
+                                    decoration: InputDecoration(
+                                      labelText: 'पासवर्ड *',
+                                      prefixIcon: const Icon(Icons.lock_outline, color: AppTheme.textMuted),
+                                      suffixIcon: IconButton(
+                                        icon: Icon(_hidePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  const FigmaInfoBanner(
+                                    icon: Icons.mark_email_read_outlined,
+                                    text: 'सही पासवर्ड के बाद OTP केवल आपकी रजिस्टर्ड Gmail ID पर आएगा — उसे डालकर ही लॉगिन होगा।',
+                                  ),
+                                ] else ...[
+                                  // SIGN UP: Name + Gmail + Mobile (no SMS OTP) + Gender + Password
                                   TextField(
                                     controller: _nameCtrl,
                                     decoration: const InputDecoration(
@@ -498,21 +436,31 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 10),
-                                ],
-                                TextField(
-                                  controller: _phoneCtrl,
-                                  keyboardType: TextInputType.phone,
-                                  maxLength: 10,
-                                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                                  decoration: InputDecoration(
-                                    labelText: _tab == 1 ? 'मोबाइल नंबर (OTP ज़रूरी नहीं) *' : 'मोबाइल नंबर',
-                                    prefixText: '+91  ',
-                                    counterText: '',
-                                    prefixIcon: const Icon(Icons.phone_outlined, color: AppTheme.textMuted),
+                                  TextField(
+                                    controller: _phoneCtrl,
+                                    keyboardType: TextInputType.phone,
+                                    maxLength: 10,
+                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                    decoration: const InputDecoration(
+                                      labelText: 'मोबाइल नंबर (OTP ज़रूरी नहीं) *',
+                                      prefixText: '+91  ',
+                                      counterText: '',
+                                      prefixIcon: Icon(Icons.phone_outlined, color: AppTheme.textMuted),
+                                    ),
                                   ),
-                                ),
-                                if (_tab == 1) ...[
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _passwordCtrl,
+                                    obscureText: _hidePassword,
+                                    decoration: InputDecoration(
+                                      labelText: 'नया पासवर्ड (कम से कम 6 अक्षर) *',
+                                      prefixIcon: const Icon(Icons.lock_outline, color: AppTheme.textMuted),
+                                      suffixIcon: IconButton(
+                                        icon: Icon(_hidePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                                      ),
+                                    ),
+                                  ),
                                   const SizedBox(height: 12),
                                   const Text('लिंग (Gender) *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
                                   const SizedBox(height: 6),
@@ -523,7 +471,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         ChoiceChip(
                                           label: Text(g.$2),
                                           selected: _gender == g.$1,
-                                          selectedColor: const Color(0xFF006BD6),
+                                          selectedColor: const Color(0xFFFF7A00),
                                           labelStyle: TextStyle(
                                             color: _gender == g.$1 ? Colors.white : AppTheme.textDark,
                                             fontWeight: FontWeight.w700,
@@ -536,12 +484,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 12),
 
-                          // Google Sign-In Button
+                          // Google Sign-In button
                           SizedBox(
                             width: double.infinity,
-                            height: 50,
+                            height: 48,
                             child: OutlinedButton(
                               onPressed: _googleLoading ? null : _signInWithGoogle,
                               style: OutlinedButton.styleFrom(
@@ -558,24 +506,34 @@ class _LoginScreenState extends State<LoginScreen> {
                                         SizedBox(width: 4),
                                         Text(
                                           'Google अकाउंट से लॉगिन करें',
-                                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark),
                                         ),
                                       ],
                                     ),
                             ),
                           ),
+                          const SizedBox(height: 6),
+                          Center(
+                            child: TextButton(
+                              onPressed: () => _switchMode(!_isSignup),
+                              child: Text(
+                                _isSignup
+                                    ? 'पहले से अकाउंट है? लॉगिन करें'
+                                    : 'नए यूज़र हैं? नया अकाउंट (Sign Up) बनाएँ',
+                                style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF006BD6), fontSize: 12.5),
+                              ),
+                            ),
+                          ),
                         ] else ...[
                           LiquidGlassCard(
                             radius: 22,
-                            opacity: 0.85,
+                            opacity: 0.86,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  _tab == 1
-                                      ? '${_emailCtrl.text.trim()} पर 6 अंकों का कोड भेजा गया।'
-                                      : '+91 ${_phoneCtrl.text.trim()} पर 6 अंकों का कोड भेजा गया।',
-                                  style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                                  '$_maskedEmail पर भेजा गया 6 अंकों का OTP कोड डालें:',
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.textDark),
                                 ),
                                 const SizedBox(height: 14),
                                 _buildOtpBoxes(),
@@ -593,7 +551,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
 
                         if (_error != null) ...[
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
@@ -605,7 +563,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
 
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 10),
                         Row(
                           children: [
                             Switch(
@@ -613,11 +571,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               activeThumbColor: const Color(0xFF006BD6),
                               onChanged: widget.api.setDemoMode,
                             ),
-                            Expanded(
-                              child: Text(
-                                s.isHi ? 'ऑफ़लाइन डेमो मोड' : 'Offline Demo Mode',
-                                style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                              ),
+                            const Expanded(
+                              child: Text('ऑफ़लाइन डेमो मोड', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                             ),
                           ],
                         ),
@@ -626,13 +581,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 FigmaPrimaryButton(
-                  label: _otpSent
-                      ? (s.isHi ? 'सत्यापित करें' : 'Verify Code')
-                      : (_tab == 1
-                          ? (s.isHi ? 'Gmail पर OTP भेजें' : 'Send Gmail OTP')
-                          : (s.isHi ? 'कोड भेजें' : 'Send Code')),
+                  label: _otpStep
+                      ? (_isSignup ? 'OTP सत्यापित कर अकाउंट बनाएँ' : 'OTP डालकर लॉगिन करें')
+                      : (_isSignup ? 'साइनअप करें (Gmail OTP भेजें)' : 'लॉगिन OTP मंगाएँ'),
+                  backgroundColor: _isSignup ? const Color(0xFFFF7A00) : const Color(0xFF006BD6),
+                  foregroundColor: Colors.white,
                   loading: _loading,
-                  onPressed: _otpSent ? _verify : _sendOtp,
+                  onPressed: _otpStep ? _verifyOtp : _submitStep1,
                 ),
               ],
             ),
@@ -646,9 +601,15 @@ class _LoginScreenState extends State<LoginScreen> {
 class _AuthTabBtn extends StatelessWidget {
   final bool active;
   final String label;
+  final Color activeColor;
   final VoidCallback onTap;
 
-  const _AuthTabBtn({required this.active, required this.label, required this.onTap});
+  const _AuthTabBtn({
+    required this.active,
+    required this.label,
+    required this.activeColor,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -659,7 +620,7 @@ class _AuthTabBtn extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          color: active ? const Color(0xFF006BD6) : Colors.transparent,
+          color: active ? activeColor : Colors.transparent,
         ),
         alignment: Alignment.center,
         child: Text(

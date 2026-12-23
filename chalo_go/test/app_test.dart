@@ -32,7 +32,7 @@ void main() {
     expect(find.text('लोकल राइड और पार्सल, एक ही ऐप में।'), findsOneWidget);
   });
 
-  testWidgets('LoginScreen defaults to Gmail OTP with mandatory phone and Google login', (tester) async {
+  testWidgets('LoginScreen separates Login and Sign Up with password + Gmail OTP', (tester) async {
     final api = ApiService();
     await tester.pumpWidget(
       MaterialApp(
@@ -44,8 +44,9 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Gmail और मोबाइल से लॉगिन'), findsOneWidget);
-    expect(find.text('Gmail पर OTP भेजें'), findsOneWidget);
+    expect(find.text('लॉगिन (Login)'), findsOneWidget);
+    expect(find.text('साइनअप (Sign Up)'), findsOneWidget);
+    expect(find.text('लॉगिन OTP मंगाएँ'), findsOneWidget);
     expect(find.text('Google अकाउंट से लॉगिन करें'), findsOneWidget);
   });
 }

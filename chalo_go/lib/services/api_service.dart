@@ -194,15 +194,8 @@ class ApiService extends ChangeNotifier {
   }
 
   Future<String?> requestOtp(String phone) async {
-    if (demoMode) return '123456';
-    try {
-      final data = await _post('/api/auth/request-otp', {'phone': phone});
-      return data['devOtp']?.toString();
-    } catch (_) {
-      demoMode = true;
-      notifyListeners();
-      return '123456';
-    }
+    final data = await _post('/api/auth/request-otp', {'phone': phone});
+    return data['devOtp']?.toString();
   }
 
   Future<bool> verifyOtp(String phone, String otp) async {

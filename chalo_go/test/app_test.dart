@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalo_go/services/api_service.dart';
 import 'package:chalo_go/screens/login_screen.dart';
-import 'package:chalo_go/screens/welcome_screen.dart';
+import 'package:chalo_go/screens/splash_screen.dart';
 import 'package:chalo_go/theme/app_theme.dart';
 
 void main() {
@@ -20,14 +20,15 @@ void main() {
     expect(big.fragileCharge, 20.0);
   });
 
-  testWidgets('WelcomeScreen matches Figma branding and CTA', (tester) async {
+  testWidgets('SplashScreen shows animated intro with built-in Start button', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
-        home: WelcomeScreen(onStart: () {}),
+        home: SplashScreen(onStart: () {}),
       ),
     );
-    expect(find.text('ChaloGo'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Chalo Go'), findsOneWidget);
     expect(find.text('शुरू करें'), findsOneWidget);
     expect(find.text('लोकल राइड और पार्सल, एक ही ऐप में।'), findsOneWidget);
   });

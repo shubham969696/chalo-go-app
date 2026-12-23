@@ -451,7 +451,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                         const SizedBox(width: 7),
                         Text(
                           _simulating
-                              ? 'LIVE DEMO'
+                              ? 'LIVE PREVIEW'
                               : (_shareGps ? 'LIVE GPS ON' : (s.isHi ? 'लाइव मैप' : 'LIVE MAP')),
                           style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
@@ -557,8 +557,8 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                         Expanded(
                           child: FigmaPrimaryButton(
                             label: _simulating
-                                ? (s.isHi ? 'डेमो रोकें' : 'Stop Demo')
-                                : (s.isHi ? 'गाड़ी चलाकर देखें' : 'Simulate Ride'),
+                                ? (s.isHi ? 'प्रीव्यू रोकें' : 'Stop Preview')
+                                : (s.isHi ? 'गाड़ी चलाकर देखें' : 'Preview Ride'),
                             backgroundColor: _simulating ? AppTheme.primaryGreen : AppTheme.lime,
                             foregroundColor: _simulating ? Colors.white : AppTheme.textDark,
                             onPressed: _toggleSimulation,

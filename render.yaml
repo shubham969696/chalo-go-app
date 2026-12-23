@@ -47,6 +47,14 @@ services:
       # Broadcast notifications to all installed phones when someone offers a ride (pilot)
       - key: BROADCAST_NEW_RIDES
         value: "true"
+      # Google Apps Script HTTPS relay (port 443 — bypasses Render free SMTP block, sends from YOUR Gmail!)
+      - key: GMAIL_APPS_SCRIPT_URL
+        sync: false
+      - key: GMAIL_APPS_SCRIPT_SECRET
+        sync: false
+      # Optional Brevo API key (300 free emails/day, port 443 HTTPS)
+      - key: BREVO_API_KEY
+        sync: false
       # Free Gmail App Password SMTP for REAL OTP delivery to ANY Gmail (zero card!)
       - key: GMAIL_USER
         sync: false

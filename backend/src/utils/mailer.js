@@ -91,9 +91,11 @@ function sendGmailSmtp({ user, pass, to, subject, html, text }) {
 }
 
 /**
- * Unified OTP Email sender:
- *  1. Gmail App Password SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`) — sends to ANY Gmail free!
- *  2. Resend HTTP API (`RESEND_API_KEY`) fallback
+ * Unified OTP Email sender (HTTPS port 443 first so Render Free Tier never blocks it!):
+ *  1. Google Apps Script Web App (`GMAIL_APPS_SCRIPT_URL`) — FREE, sends straight from YOUR Gmail!
+ *  2. Brevo HTTP API (`BREVO_API_KEY`) — 300 free emails/day over HTTPS
+ *  3. Resend HTTP API (`RESEND_API_KEY`)
+ *  4. Gmail App Password SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`, port 465)
  */
 async function sendOtpEmail({ to, code, ttlMinutes = 5 }) {
   const subject = 'Chalo Go लॉगिन OTP कोड';
@@ -106,22 +108,56 @@ async function sendOtpEmail({ to, code, ttlMinutes = 5 }) {
       <p style="margin:16px 0 0;color:#64748b;font-size:12px">यह कोड <strong>${ttlMinutes} मिनट</strong> के लिए मान्य है। सुरक्षा के लिए इसे किसी के साथ साझा न करें।</p>
     </div>`;
 
-  if (config.emailOtp.gmailUser && config.emailOtp.gmailAppPassword) {
+  // 1) Google Apps Script HTTPS relay (works on Render Free Tier, sends real mail from user's own Gmail!)
+  if (config.emailOtp.appsScriptUrl) {
     try {
-      await sendGmailSmtp({
-        user: config.emailOtp.gmailUser,
-        pass: config.emailOtp.gmailAppPassword,
-        to,
-        subject,
-        html,
-        text,
+      const res = await fetch(config.emailOtp.appsScriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'follow',
+        body: JSON.stringify({
+          secret: config.emailOtp.appsScriptSecret || undefined,
+          to,
+          subject,
+          text,
+          html,
+        }),
+        signal: AbortSignal.timeout(12000),
       });
-      return { sent: true, provider: 'gmail' };
+      if (res.ok) return { sent: true, provider: 'gmail-apps-script' };
+      console.error('[Chalo Go Apps Script Error]', res.status, await res.text().catch(() => ''));
     } catch (err) {
-      console.error('[Chalo Go Gmail SMTP Error]', err.message);
+      console.error('[Chalo Go Apps Script Error]', err.message);
     }
   }
 
+  // 2) Brevo HTTP API (free 300/day, port 443 HTTPS)
+  if (config.emailOtp.brevoApiKey) {
+    try {
+      const senderEmail = config.emailOtp.gmailUser || 'no-reply@chalogo.app';
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': config.emailOtp.brevoApiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'Chalo Go', email: senderEmail },
+          to: [{ email: to }],
+          subject,
+          htmlContent: html,
+          textContent: text,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) return { sent: true, provider: 'brevo' };
+      console.error('[Chalo Go Brevo Error]', res.status, await res.text().catch(() => ''));
+    } catch (err) {
+      console.error('[Chalo Go Brevo Error]', err.message);
+    }
+  }
+
+  // 3) Resend HTTP API
   if (config.emailOtp.resendApiKey) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
@@ -144,12 +180,31 @@ async function sendOtpEmail({ to, code, ttlMinutes = 5 }) {
     }
   }
 
+  // 4) Direct Gmail SMTP (port 465 — works when host allows outbound SMTP)
+  if (config.emailOtp.gmailUser && config.emailOtp.gmailAppPassword) {
+    try {
+      await sendGmailSmtp({
+        user: config.emailOtp.gmailUser,
+        pass: config.emailOtp.gmailAppPassword,
+        to,
+        subject,
+        html,
+        text,
+      });
+      return { sent: true, provider: 'gmail' };
+    } catch (err) {
+      console.error('[Chalo Go Gmail SMTP Error]', err.message);
+    }
+  }
+
   return { sent: false, provider: 'none' };
 }
 
 function getEmailOtpProvider() {
-  if (config.emailOtp.gmailUser && config.emailOtp.gmailAppPassword) return 'gmail';
+  if (config.emailOtp.appsScriptUrl) return 'gmail-apps-script';
+  if (config.emailOtp.brevoApiKey) return 'brevo';
   if (config.emailOtp.resendApiKey) return 'resend';
+  if (config.emailOtp.gmailUser && config.emailOtp.gmailAppPassword) return 'gmail';
   return 'none';
 }
 

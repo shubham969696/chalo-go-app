@@ -4,7 +4,6 @@ import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/profile_setup_screen.dart';
 import 'screens/splash_screen.dart';
-import 'screens/welcome_screen.dart';
 import 'services/api_service.dart';
 import 'theme/app_theme.dart';
 
@@ -23,8 +22,7 @@ class ChaloGoApp extends StatefulWidget {
 class _ChaloGoAppState extends State<ChaloGoApp> {
   final ApiService _api = ApiService();
   bool _ready = false;
-  bool _introDone = false;
-  bool _showWelcome = true;
+  bool _started = false;
   bool _needsProfile = false;
 
   @override
@@ -42,13 +40,9 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
       _api.firebaseReady = false;
     }
     await _api.init();
-    await Future.delayed(const Duration(milliseconds: 450));
     if (mounted) {
       setState(() {
         _ready = true;
-        if (_api.token != null && _api.user != null) {
-          _showWelcome = false;
-        }
       });
     }
   }
@@ -66,23 +60,20 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
   @override
   Widget build(BuildContext context) {
     Widget home;
-    if (!_ready || !_introDone) {
+    if (!_ready) {
+      home = const SplashScreen(loading: true);
+    } else if (!_started) {
+      // Single animated intro with built-in `शुरू करें →` button (no duplicate second Welcome page!)
       home = SplashScreen(
-        onFinished: () {
-          if (mounted) setState(() => _introDone = true);
-        },
+        onStart: () => setState(() => _started = true),
       );
     } else if (_api.token == null || _api.user == null) {
-      if (_showWelcome) {
-        home = WelcomeScreen(onStart: () => setState(() => _showWelcome = false));
-      } else {
-        home = LoginScreen(
-          api: _api,
-          onBack: () => setState(() => _showWelcome = true),
-          onNeedsProfile: () => setState(() => _needsProfile = true),
-          onSuccess: () => setState(() => _needsProfile = false),
-        );
-      }
+      home = LoginScreen(
+        api: _api,
+        onBack: () => setState(() => _started = false),
+        onNeedsProfile: () => setState(() => _needsProfile = true),
+        onSuccess: () => setState(() => _needsProfile = false),
+      );
     } else if (_needsProfile) {
       home = ProfileSetupScreen(
         api: _api,

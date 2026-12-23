@@ -84,9 +84,15 @@ module.exports = {
   // Pilot Broadcast: notify ALL users when someone offers a new ride (turn 'false' later!)
   broadcastNewRides: process.env.BROADCAST_NEW_RIDES !== 'false',
 
-  // Email OTP delivery — supports FREE Gmail App Password SMTP (sends to ANY Gmail, zero card!)
-  // or Resend HTTP API (`RESEND_API_KEY`).
+  // Email OTP delivery — supports:
+  //  1. Google Apps Script HTTPS Webhook (port 443 — bypasses Render SMTP block, FREE, sends from YOUR Gmail!)
+  //  2. Brevo HTTP API (`BREVO_API_KEY`, port 443 — 300 free emails/day)
+  //  3. Resend HTTP API (`RESEND_API_KEY`, port 443)
+  //  4. Direct Gmail SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`, port 465 — works on paid/non-firewalled hosts)
   emailOtp: {
+    appsScriptUrl: process.env.GMAIL_APPS_SCRIPT_URL || '',
+    appsScriptSecret: process.env.GMAIL_APPS_SCRIPT_SECRET || '',
+    brevoApiKey: process.env.BREVO_API_KEY || '',
     gmailUser: process.env.GMAIL_USER || '',
     gmailAppPassword: process.env.GMAIL_APP_PASSWORD || '',
     resendApiKey: process.env.RESEND_API_KEY || '',

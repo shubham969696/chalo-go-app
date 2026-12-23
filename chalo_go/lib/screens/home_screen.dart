@@ -120,16 +120,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   const ChaloGoWordmark(fontSize: 21),
                   const Spacer(),
-                  if (widget.api.demoMode)
-                    Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF3CD),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Text('DEMO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF8A5300))),
-                    ),
                   // Notification Bell with Live Red Unread Badge
                   ValueListenableBuilder<int>(
                     valueListenable: NotificationService.unreadCount,

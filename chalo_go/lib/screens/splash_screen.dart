@@ -1,14 +1,14 @@
-import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
-/// Smooth 60fps animated motion intro shown on every app launch.
-/// Features the custom ChaloGo logo, glowing halo, animated highway lane,
-/// moving vehicle/parcel streaks, and frosted Liquid Glass brand card.
+/// Smooth 60fps animated motion intro with built-in **`शुरू करें →`** CTA button.
+/// Replaces the redundant second Welcome screen completely!
 class SplashScreen extends StatefulWidget {
-  final VoidCallback? onFinished;
-  const SplashScreen({super.key, this.onFinished});
+  final VoidCallback? onStart;
+  final bool loading;
+
+  const SplashScreen({super.key, this.onStart, this.loading = false});
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -17,30 +17,18 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
   late final AnimationController _introCtrl;
   late final AnimationController _roadCtrl;
-  Timer? _doneTimer;
-  bool _finished = false;
 
   @override
   void initState() {
     super.initState();
-    _introCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
+    _introCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))
       ..forward();
-    _roadCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))
+    _roadCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
       ..repeat();
-    if (widget.onFinished != null) {
-      _doneTimer = Timer(const Duration(milliseconds: 2800), _complete);
-    }
-  }
-
-  void _complete() {
-    if (_finished || !mounted) return;
-    _finished = true;
-    widget.onFinished?.call();
   }
 
   @override
   void dispose() {
-    _doneTimer?.cancel();
     _introCtrl.dispose();
     _roadCtrl.dispose();
     super.dispose();
@@ -51,7 +39,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     final scale = CurvedAnimation(parent: _introCtrl, curve: Curves.easeOutBack);
     final fade = CurvedAnimation(
       parent: _introCtrl,
-      curve: const Interval(0.25, 1.0, curve: Curves.easeOut),
+      curve: const Interval(0.2, 1.0, curve: Curves.easeOut),
     );
 
     return Scaffold(
@@ -96,7 +84,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                       ),
                     ),
                     Positioned(
-                      bottom: 120 + cos(t) * 20,
+                      bottom: 160 + cos(t) * 20,
                       left: -60,
                       child: Container(
                         width: 260,
@@ -117,12 +105,12 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
               },
             ),
 
-            // Animated highway lane stripes + flying car/parcel ribbon at bottom
+            // Animated highway lane stripes + glowing comet at bottom
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              height: 170,
+              height: 190,
               child: AnimatedBuilder(
                 animation: _roadCtrl,
                 builder: (_, __) => CustomPaint(
@@ -131,33 +119,13 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
               ),
             ),
 
-            // Skip button
-            if (widget.onFinished != null)
-              SafeArea(
-                child: Align(
-                  alignment: Alignment.topRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: TextButton(
-                      onPressed: _complete,
-                      style: TextButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.16),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
-                      child: const Text('Skip ›', style: TextStyle(fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Center Liquid Glass Brand Hero with Custom ChaloGo Logo
-            Center(
+            // Foreground content: Animated Logo + Liquid Glass Brand Card + Built-in `शुरू करें` Button
+            SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 28),
+                padding: const EdgeInsets.fromLTRB(26, 20, 26, 24),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
+                    const Spacer(),
                     ScaleTransition(
                       scale: scale,
                       child: AnimatedBuilder(
@@ -206,7 +174,8 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                         child: BackdropFilter(
                           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(24),
@@ -232,17 +201,18 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                                 const Text(
                                   'चलो साथ, आगे बढ़ें!',
                                   style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
                                     color: Colors.white,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 5),
                                 Text(
-                                  'स्मार्ट राइड शेयरिंग और तेज़ पार्सल सेवा',
+                                  'लोकल राइड और पार्सल, एक ही ऐप में।',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white.withValues(alpha: 0.78),
+                                    fontSize: 13,
+                                    color: Colors.white.withValues(alpha: 0.85),
                                   ),
                                 ),
                               ],
@@ -251,21 +221,54 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                         ),
                       ),
                     ),
-                    const SizedBox(height: 28),
-                    SizedBox(
-                      width: 140,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: AnimatedBuilder(
-                          animation: _introCtrl,
-                          builder: (_, __) => LinearProgressIndicator(
-                            value: _introCtrl.value,
-                            minHeight: 4,
-                            backgroundColor: Colors.white.withValues(alpha: 0.18),
-                            valueColor: const AlwaysStoppedAnimation(Color(0xFFFFB020)),
-                          ),
-                        ),
-                      ),
+                    const Spacer(),
+                    FadeTransition(
+                      opacity: fade,
+                      child: widget.loading || widget.onStart == null
+                          ? const Padding(
+                              padding: EdgeInsets.only(bottom: 12),
+                              child: CircularProgressIndicator(color: Color(0xFFFFB020), strokeWidth: 2.8),
+                            )
+                          : Material(
+                              color: Colors.transparent,
+                              borderRadius: BorderRadius.circular(18),
+                              child: InkWell(
+                                onTap: widget.onStart,
+                                borderRadius: BorderRadius.circular(18),
+                                child: Container(
+                                  height: 56,
+                                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(18),
+                                    gradient: const LinearGradient(
+                                      colors: [Color(0xFFFF8C00), Color(0xFFFFB830)],
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: const Color(0xFFFF9800).withValues(alpha: 0.45),
+                                        blurRadius: 18,
+                                        offset: const Offset(0, 6),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'शुरू करें',
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFF0A1D33),
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(Icons.arrow_forward_rounded, size: 23, color: Color(0xFF0A1D33)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 ),
@@ -323,7 +326,6 @@ class _AnimatedRoadPainter extends CustomPainter {
         d += seg + gap;
       }
 
-      // Glowing golden comet moving along the road
       final pos = metric.length * progress;
       final tangent = metric.getTangentForOffset(pos);
       if (tangent != null) {
@@ -340,7 +342,6 @@ class _AnimatedRoadPainter extends CustomPainter {
       }
     }
 
-    // Orange speed ribbon accent
     final orangeEdge = Path()
       ..moveTo(w * 0.46, h)
       ..quadraticBezierTo(w * 0.56, h * 0.48, w, h * 0.15);

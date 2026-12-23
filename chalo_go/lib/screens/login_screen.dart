@@ -76,10 +76,6 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _signInWithGoogle() async {
-    if (widget.api.demoMode) {
-      setState(() => _error = 'Google लॉगिन के लिए ऑफ़लाइन डेमो मोड बंद करें।');
-      return;
-    }
     setState(() {
       _googleLoading = true;
       _error = null;
@@ -563,19 +559,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
 
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Switch(
-                              value: widget.api.demoMode,
-                              activeThumbColor: const Color(0xFF006BD6),
-                              onChanged: widget.api.setDemoMode,
-                            ),
-                            const Expanded(
-                              child: Text('ऑफ़लाइन डेमो मोड', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                            ),
-                          ],
-                        ),
+                        const SizedBox(height: 12),
                       ],
                     ),
                   ),

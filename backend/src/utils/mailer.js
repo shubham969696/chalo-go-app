@@ -1,0 +1,156 @@
+'use strict';
+
+const tls = require('node:tls');
+const config = require('../config');
+
+/**
+ * Sends a single email over implicit TLS SMTP (smtp.gmail.com:465) with zero npm dependencies.
+ * Works with any Gmail account + 16-character Gmail App Password (100% free, zero billing card!).
+ */
+function sendGmailSmtp({ user, pass, to, subject, html, text }) {
+  const cleanPass = String(pass || '').replace(/\s+/g, '');
+  const cleanUser = String(user || '').trim();
+  const cleanTo = String(to || '').trim();
+
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (err, val) => {
+      if (done) return;
+      done = true;
+      try { socket.end(); } catch (_) {}
+      try { socket.destroy(); } catch (_) {}
+      if (err) reject(err);
+      else resolve(val);
+    };
+
+    const socket = tls.connect(465, 'smtp.gmail.com', { servername: 'smtp.gmail.com' });
+    socket.setTimeout(10000, () => finish(new Error('SMTP connection timeout')));
+    socket.on('error', (err) => finish(err));
+
+    const boundary = `chalogo_${Date.now()}`;
+    const mime = [
+      `From: Chalo Go <${cleanUser}>`,
+      `To: <${cleanTo}>`,
+      `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=UTF-8',
+      '',
+      text,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/html; charset=UTF-8',
+      '',
+      html,
+      '',
+      `--${boundary}--`,
+      '.',
+      '',
+    ].join('\r\n');
+
+    const commands = [
+      { expect: 220, send: 'EHLO chalo-go.local' },
+      { expect: 250, send: 'AUTH LOGIN' },
+      { expect: 334, send: Buffer.from(cleanUser, 'utf8').toString('base64') },
+      { expect: 334, send: Buffer.from(cleanPass, 'utf8').toString('base64') },
+      { expect: 235, send: `MAIL FROM:<${cleanUser}>` },
+      { expect: 250, send: `RCPT TO:<${cleanTo}>` },
+      { expect: 250, send: 'DATA' },
+      { expect: 354, send: mime },
+      { expect: 250, send: 'QUIT' },
+    ];
+
+    let step = 0;
+    let buffer = '';
+
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      const lines = buffer.split('\r\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (!line) continue;
+        // Wait for final line of multi-line SMTP response (e.g. "250 OK", not "250-...")
+        if (/^\d{3}-/.test(line)) continue;
+        const code = parseInt(line.slice(0, 3), 10);
+        const cur = commands[step];
+        if (!cur) return finish(null, true);
+        if (code !== cur.expect) {
+          return finish(new Error(`SMTP error at step ${step}: expected ${cur.expect}, got ${line}`));
+        }
+        step++;
+        if (step >= commands.length) {
+          socket.write(`${cur.send}\r\n`);
+          return finish(null, true);
+        }
+        socket.write(`${cur.send}\r\n`);
+      }
+    });
+  });
+}
+
+/**
+ * Unified OTP Email sender:
+ *  1. Gmail App Password SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`) — sends to ANY Gmail free!
+ *  2. Resend HTTP API (`RESEND_API_KEY`) fallback
+ */
+async function sendOtpEmail({ to, code, ttlMinutes = 5 }) {
+  const subject = 'Chalo Go लॉगिन OTP कोड';
+  const text = `Chalo Go — आपका 6 अंकों का OTP कोड: ${code}\nयह कोड ${ttlMinutes} मिनट के लिए मान्य है। इसे किसी के साथ साझा न करें।`;
+  const html = `
+    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;background:#f8fafc">
+      <h2 style="margin:0 0 6px;color:#0a3a70">Chalo Go — चलो साथ, आगे बढ़ें!</h2>
+      <p style="margin:0 0 18px;color:#475569;font-size:14px">आपका 6 अंकों का लॉगिन OTP कोड नीचे दिया गया है:</p>
+      <div style="background:#ffffff;border:2px solid #006bd6;border-radius:12px;padding:16px;text-align:center;font-size:34px;font-weight:800;letter-spacing:8px;color:#006bd6">${code}</div>
+      <p style="margin:16px 0 0;color:#64748b;font-size:12px">यह कोड <strong>${ttlMinutes} मिनट</strong> के लिए मान्य है। सुरक्षा के लिए इसे किसी के साथ साझा न करें।</p>
+    </div>`;
+
+  if (config.emailOtp.gmailUser && config.emailOtp.gmailAppPassword) {
+    try {
+      await sendGmailSmtp({
+        user: config.emailOtp.gmailUser,
+        pass: config.emailOtp.gmailAppPassword,
+        to,
+        subject,
+        html,
+        text,
+      });
+      return { sent: true, provider: 'gmail' };
+    } catch (err) {
+      console.error('[Chalo Go Gmail SMTP Error]', err.message);
+    }
+  }
+
+  if (config.emailOtp.resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.emailOtp.resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: config.emailOtp.fromEmail,
+          to: [to],
+          subject,
+          html,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) return { sent: true, provider: 'resend' };
+    } catch (err) {
+      console.error('[Chalo Go Resend Error]', err.message);
+    }
+  }
+
+  return { sent: false, provider: 'none' };
+}
+
+function getEmailOtpProvider() {
+  if (config.emailOtp.gmailUser && config.emailOtp.gmailAppPassword) return 'gmail';
+  if (config.emailOtp.resendApiKey) return 'resend';
+  return 'none';
+}
+
+module.exports = { sendOtpEmail, getEmailOtpProvider };

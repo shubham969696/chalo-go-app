@@ -32,7 +32,7 @@ void main() {
     expect(find.text('लोकल राइड और पार्सल, एक ही ऐप में।'), findsOneWidget);
   });
 
-  testWidgets('LoginScreen matches Figma mobile login copy and button', (tester) async {
+  testWidgets('LoginScreen defaults to Gmail OTP with mandatory phone and Google login', (tester) async {
     final api = ApiService();
     await tester.pumpWidget(
       MaterialApp(
@@ -44,7 +44,8 @@ void main() {
         ),
       ),
     );
-    expect(find.text('अपना मोबाइल नंबर डालें'), findsOneWidget);
-    expect(find.text('कोड भेजें'), findsOneWidget);
+    expect(find.text('Gmail और मोबाइल से लॉगिन'), findsOneWidget);
+    expect(find.text('Gmail पर OTP भेजें'), findsOneWidget);
+    expect(find.text('Google अकाउंट से लॉगिन करें'), findsOneWidget);
   });
 }

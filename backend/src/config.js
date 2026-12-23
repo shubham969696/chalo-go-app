@@ -84,8 +84,11 @@ module.exports = {
   // Pilot Broadcast: notify ALL users when someone offers a new ride (turn 'false' later!)
   broadcastNewRides: process.env.BROADCAST_NEW_RIDES !== 'false',
 
-  // Optional Resend Email API for real Gmail OTP delivery (free tier: 100 emails/day, no card)
+  // Email OTP delivery — supports FREE Gmail App Password SMTP (sends to ANY Gmail, zero card!)
+  // or Resend HTTP API (`RESEND_API_KEY`).
   emailOtp: {
+    gmailUser: process.env.GMAIL_USER || '',
+    gmailAppPassword: process.env.GMAIL_APP_PASSWORD || '',
     resendApiKey: process.env.RESEND_API_KEY || '',
     fromEmail: process.env.EMAIL_FROM || 'Chalo Go <onboarding@resend.dev>',
   },

@@ -30,8 +30,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  // 0 = Mobile OTP, 1 = Gmail OTP
-  int _tab = 0;
+  // Default to Gmail OTP (1) — mobile SMS OTP is NOT required, only Gmail OTP + mandatory phone number!
+  int _tab = 1;
 
   final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
@@ -389,8 +389,8 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 FigmaTopBar(
                   eyebrow: _otpSent
-                      ? (s.isHi ? '04  /  सत्यापन' : '04  /  Verify OTP')
-                      : (s.isHi ? '03  /  मोबाइल लॉगिन' : '03  /  Mobile Login'),
+                      ? (s.isHi ? '04  /  Gmail सत्यापन' : '04  /  Verify Email OTP')
+                      : (s.isHi ? '03  /  लॉगिन' : '03  /  Login'),
                   onBack: _otpSent
                       ? () => setState(() {
                             _otpSent = false;
@@ -429,8 +429,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             Expanded(
                               child: Text(
                                 _otpSent
-                                    ? (s.isHi ? 'कोड डालें' : 'Enter Code')
-                                    : (s.isHi ? 'अपना मोबाइल नंबर डालें' : 'Enter your mobile number'),
+                                    ? (s.isHi ? 'Gmail OTP कोड डालें' : 'Enter Gmail OTP')
+                                    : (_tab == 1
+                                        ? (s.isHi ? 'Gmail और मोबाइल से लॉगिन' : 'Login with Gmail & Mobile')
+                                        : (s.isHi ? 'अपना मोबाइल नंबर डालें' : 'Enter your mobile number')),
                                 style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: AppTheme.textDark),
                               ),
                             ),
@@ -448,20 +450,20 @@ class _LoginScreenState extends State<LoginScreen> {
                               children: [
                                 Expanded(
                                   child: _AuthTabBtn(
-                                    active: _tab == 0,
-                                    label: 'मोबाइल OTP',
+                                    active: _tab == 1,
+                                    label: 'Gmail पर OTP (मुख्य)',
                                     onTap: () => setState(() {
-                                      _tab = 0;
+                                      _tab = 1;
                                       _error = null;
                                     }),
                                   ),
                                 ),
                                 Expanded(
                                   child: _AuthTabBtn(
-                                    active: _tab == 1,
-                                    label: 'Gmail पर OTP',
+                                    active: _tab == 0,
+                                    label: 'मोबाइल SMS',
                                     onTap: () => setState(() {
-                                      _tab = 1;
+                                      _tab = 0;
                                       _error = null;
                                     }),
                                   ),
@@ -504,7 +506,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark),
                                   decoration: InputDecoration(
-                                    labelText: _tab == 1 ? 'मोबाइल नंबर (अनिवार्य) *' : 'मोबाइल नंबर',
+                                    labelText: _tab == 1 ? 'मोबाइल नंबर (OTP ज़रूरी नहीं) *' : 'मोबाइल नंबर',
                                     prefixText: '+91  ',
                                     counterText: '',
                                     prefixIcon: const Icon(Icons.phone_outlined, color: AppTheme.textMuted),
@@ -626,7 +628,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 FigmaPrimaryButton(
                   label: _otpSent
                       ? (s.isHi ? 'सत्यापित करें' : 'Verify Code')
-                      : (s.isHi ? 'कोड भेजें' : 'Send Code'),
+                      : (_tab == 1
+                          ? (s.isHi ? 'Gmail पर OTP भेजें' : 'Send Gmail OTP')
+                          : (s.isHi ? 'कोड भेजें' : 'Send Code')),
                   loading: _loading,
                   onPressed: _otpSent ? _verify : _sendOtp,
                 ),

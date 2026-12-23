@@ -47,6 +47,11 @@ services:
       # Broadcast notifications to all installed phones when someone offers a ride (pilot)
       - key: BROADCAST_NEW_RIDES
         value: "true"
+      # Free Gmail App Password SMTP for REAL OTP delivery to ANY Gmail (zero card!)
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
       # Optional Resend API Key for real Gmail OTP delivery
       - key: RESEND_API_KEY
         sync: false

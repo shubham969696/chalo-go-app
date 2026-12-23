@@ -14,6 +14,7 @@ const { handleMapsRoutes } = require('./routes/maps');
 const { handleUtilsRoutes } = require('./routes/utils');
 const { handleNotificationRoutes } = require('./routes/notifications');
 const { handleChatRoutes } = require('./routes/chat');
+const { getEmailOtpProvider } = require('./utils/mailer');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
   const url = new URL(urlPath || '/', `http://${headers.host || 'localhost'}`);
@@ -51,7 +52,8 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
         googleMapsConfigured: Boolean(config.googleMapsApiKey),
         geoapifyConfigured: Boolean(config.geoapifyApiKey),
         broadcastNewRides: Boolean(config.broadcastNewRides),
-        emailOtpConfigured: Boolean(config.emailOtp && config.emailOtp.resendApiKey),
+        emailOtpConfigured: getEmailOtpProvider() !== 'none',
+        emailOtpProvider: getEmailOtpProvider(),
         fareVersion: config.fare.version,
         timestamp: new Date().toISOString(),
       },

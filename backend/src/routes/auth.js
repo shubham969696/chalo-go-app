@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const config = require('../config');
 const { writeAudit } = require('../db');
 const { verifyFirebaseIdToken } = require('../utils/firebase');
+const { sendOtpEmail } = require('../utils/mailer');
 const {
   HttpError,
   sha256,
@@ -157,37 +158,22 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       VALUES (?, ?, ?, ?, 0, ?)
     `).run(crypto.randomUUID(), email, sha256(code), expiresAt, nowIso);
 
-    let sentLive = false;
-    if (config.emailOtp && config.emailOtp.resendApiKey) {
-      try {
-        const res = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${config.emailOtp.resendApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: config.emailOtp.fromEmail,
-            to: [email],
-            subject: 'Chalo Go लॉगिन OTP कोड',
-            html: `<div style="font-family:sans-serif;padding:18px;border:1px solid #e2e8f0;border-radius:12px"><h2>Chalo Go — चलो साथ, आगे बढ़ें!</h2><p>आपका 6 अंकों का लॉगिन OTP कोड है:</p><div style="font-size:32px;font-weight:800;letter-spacing:6px;color:#0B5ED7;margin:14px 0">${code}</div><p style="color:#64748b">यह कोड ${config.otpTtlMinutes} मिनट के लिए मान्य है। इसे किसी के साथ साझा न करें।</p></div>`,
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-        sentLive = res.ok;
-      } catch (_) {
-        sentLive = false;
-      }
-    }
+    const emailResult = await sendOtpEmail({
+      to: email,
+      code,
+      ttlMinutes: config.otpTtlMinutes,
+    });
+    const sentLive = emailResult.sent;
 
     const payload = {
       ok: true,
       email,
       expiresAt,
       emailSent: sentLive,
+      emailProvider: emailResult.provider,
       message: sentLive
-        ? `${email} पर OTP कोड भेज दिया गया है।`
-        : 'ईमेल सेवा (RESEND_API_KEY) अभी सर्वर पर सेट नहीं है — पायलट टेस्ट OTP नीचे दिया गया है।',
+        ? `${email} के इनबॉक्स (या Spam) में OTP कोड भेज दिया गया है।`
+        : 'Gmail SMTP सेट होने तक पायलट टेस्ट OTP नीचे दिया गया है (Render में GMAIL_USER और GMAIL_APP_PASSWORD जोड़ें)।',
     };
     if (!sentLive) {
       payload.devOtp = code;

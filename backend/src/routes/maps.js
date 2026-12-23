@@ -52,6 +52,7 @@ function parseCoord(url, key) {
  */
 async function handleMapsRoutes({ method, pathname, url }) {
   const apiKey = config.googleMapsApiKey;
+  const geoapifyKey = config.geoapifyApiKey;
 
   // GET /api/maps/autocomplete?q=...&lat=...&lng=...
   if (method === 'GET' && pathname === '/api/maps/autocomplete') {
@@ -135,7 +136,51 @@ async function handleMapsRoutes({ method, pathname, url }) {
           }
         }
       } catch (_) {
-        // Fall through to OSM Nominatim
+        // Fall through to Geoapify / OSM Nominatim
+      }
+    }
+
+    // 3) Optional Geoapify Autocomplete (tier #2 between Google & OSM — fast, free tier!)
+    if (geoapifyKey) {
+      try {
+        const gParams = new URLSearchParams({
+          text: q,
+          filter: 'countrycode:in',
+          limit: '8',
+          apiKey: geoapifyKey,
+        });
+        if (hasBias) {
+          gParams.set('bias', `proximity:${biasLng},${biasLat}`);
+        }
+        const gRes = await fetch(`https://api.geoapify.com/v1/geocode/autocomplete?${gParams}`, {
+          signal: AbortSignal.timeout(7000),
+        });
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          const feats = Array.isArray(gData.features) ? gData.features : [];
+          if (feats.length) {
+            const predictions = feats.map((f) => {
+              const props = f.properties || {};
+              const lat = Number(props.lat);
+              const lng = Number(props.lon);
+              const pred = {
+                placeId: `geoapify:${props.place_id || `${lat},${lng}`}`,
+                name: props.name || props.address_line1 || props.formatted || q,
+                address: props.formatted || props.address_line2 || props.name || q,
+                lat,
+                lng,
+                provider: 'geoapify',
+              };
+              if (hasBias && Number.isFinite(lat) && Number.isFinite(lng)) {
+                pred.distanceKm = round2(haversineKm(biasLat, biasLng, lat, lng));
+              }
+              return pred;
+            });
+            return { status: 200, payload: { ok: true, provider: 'geoapify', predictions } };
+          }
+        }
+      } catch (_) {
+        // Fall through to free OSM Nominatim
       }
     }
 
@@ -299,6 +344,42 @@ async function handleMapsRoutes({ method, pathname, url }) {
             },
           },
         };
+      }
+    }
+
+    // 2) Optional Geoapify Reverse Geocoding
+    if (geoapifyKey) {
+      try {
+        const gParams = new URLSearchParams({
+          lat: String(lat),
+          lon: String(lng),
+          apiKey: geoapifyKey,
+        });
+        const gRes = await fetch(`https://api.geoapify.com/v1/geocode/reverse?${gParams}`, {
+          signal: AbortSignal.timeout(7000),
+        });
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          const props = gData.features?.[0]?.properties;
+          if (props) {
+            const shortName = props.suburb || props.neighbourhood || props.city || props.county || props.name || 'वर्तमान लोकेशन';
+            return {
+              status: 200,
+              payload: {
+                ok: true,
+                provider: 'geoapify',
+                place: {
+                  name: shortName,
+                  address: props.formatted || shortName,
+                  lat,
+                  lng,
+                },
+              },
+            };
+          }
+        }
+      } catch (_) {
+        // Fall through to free OSM Nominatim
       }
     }
 

@@ -78,6 +78,9 @@ module.exports = {
   // Google Maps Platform API Key (kept strictly on server — NEVER exposed in APK!)
   googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || '',
 
+  // Optional Geoapify API Key (free tier from public-apis — better autocomplete than Nominatim!)
+  geoapifyApiKey: process.env.GEOAPIFY_API_KEY || '',
+
   // In-App Auto-Update Metadata (configure in Render Environment whenever releasing a new APK)
   appUpdate: {
     latestVersion: process.env.APP_LATEST_VERSION || '1.0.0',

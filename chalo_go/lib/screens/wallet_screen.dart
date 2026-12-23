@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/india_apis_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 
@@ -18,6 +19,40 @@ class _WalletScreenState extends State<WalletScreen> {
   double _earnings = 0;
   List<LedgerEntry> _ledger = [];
   bool _loading = true;
+  final _ifscCtrl = TextEditingController();
+  IfscDetails? _ifscResult;
+  bool _checkingIfsc = false;
+  String? _ifscError;
+
+  @override
+  void dispose() {
+    _ifscCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkIfsc(AppStrings s) async {
+    final code = _ifscCtrl.text.trim().toUpperCase();
+    if (!IndiaApisService.isValidIfsc(code)) {
+      setState(() {
+        _ifscResult = null;
+        _ifscError = s.isHi ? 'सही 11-अंकों का IFSC डालें (जैसे: SBIN0000125)' : 'Enter valid 11-char IFSC (e.g. SBIN0000125)';
+      });
+      return;
+    }
+    setState(() {
+      _checkingIfsc = true;
+      _ifscError = null;
+    });
+    final res = await IndiaApisService.lookupIfsc(widget.api, code);
+    if (!mounted) return;
+    setState(() {
+      _checkingIfsc = false;
+      _ifscResult = res;
+      if (res == null) {
+        _ifscError = s.isHi ? 'यह IFSC कोड नहीं मिला। कृपया जाँच लें।' : 'IFSC code not found.';
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -122,6 +157,102 @@ class _WalletScreenState extends State<WalletScreen> {
                             ),
                           ),
                           const SizedBox(height: 18),
+                          // Zero-key Razorpay IFSC Bank Verification Card (public-apis)
+                          Container(
+                            padding: const EdgeInsets.all(15),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: AppTheme.cardBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.isHi ? 'बैंक IFSC जाँचें (पेआउट के लिए)' : 'Verify Bank IFSC (for Payouts)',
+                                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _ifscCtrl,
+                                        textCapitalization: TextCapitalization.characters,
+                                        maxLength: 11,
+                                        decoration: InputDecoration(
+                                          hintText: 'SBIN0000125',
+                                          counterText: '',
+                                          isDense: true,
+                                          prefixIcon: const Icon(Icons.account_balance_outlined, size: 19, color: AppTheme.primaryGreen),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    ElevatedButton(
+                                      onPressed: _checkingIfsc ? null : () => _checkIfsc(s),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppTheme.primaryGreen,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                      ),
+                                      child: _checkingIfsc
+                                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                          : Text(s.isHi ? 'जाँचें' : 'Verify', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                    ),
+                                  ],
+                                ),
+                                if (_ifscError != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(_ifscError!, style: const TextStyle(color: AppTheme.danger, fontSize: 12)),
+                                ],
+                                if (_ifscResult != null) ...[
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.softGreen,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.verified_rounded, size: 16, color: AppTheme.emerald),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                _ifscResult!.bankName,
+                                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppTheme.textDark),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '${_ifscResult!.branch} · ${_ifscResult!.city}, ${_ifscResult!.state}',
+                                          style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Wrap(
+                                          spacing: 6,
+                                          children: [
+                                            if (_ifscResult!.upi) _miniChip('UPI ✓'),
+                                            if (_ifscResult!.imps) _miniChip('IMPS ✓'),
+                                            if (_ifscResult!.neft) _miniChip('NEFT ✓'),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
                           Text(
                             s.isHi ? 'लेन-देन खाता (Ledger)' : 'Transaction Ledger',
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.textDark),
@@ -186,4 +317,13 @@ class _WalletScreenState extends State<WalletScreen> {
       ),
     );
   }
+
+  Widget _miniChip(String label) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppTheme.lime.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+      );
 }

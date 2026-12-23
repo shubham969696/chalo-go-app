@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/india_apis_service.dart';
 import '../services/places_service.dart';
 import '../theme/app_theme.dart';
 import 'figma_widgets.dart';
@@ -156,6 +157,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
   final _ctrl = TextEditingController();
   Timer? _debounce;
   List<PlaceSuggestion> _results = [];
+  List<PinOffice> _pinOffices = [];
   bool _searching = false;
   bool _detecting = false;
   String? _error;
@@ -172,6 +174,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
     if (q.trim().length < 2) {
       setState(() {
         _results = [];
+        _pinOffices = [];
         _searching = false;
         _error = null;
       });
@@ -182,6 +185,19 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
       _error = null;
     });
     _debounce = Timer(const Duration(milliseconds: 350), () async {
+      final trimmed = q.trim();
+      if (IndiaApisService.isValidPincode(trimmed)) {
+        final pinRes = await IndiaApisService.lookupPincode(widget.api, trimmed);
+        if (!mounted) return;
+        if (pinRes != null && pinRes.offices.isNotEmpty) {
+          setState(() {
+            _pinOffices = pinRes.offices;
+            _results = [];
+            _searching = false;
+          });
+          return;
+        }
+      }
       final list = await PlacesService.searchPlaces(
         widget.api,
         q,
@@ -190,6 +206,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
       );
       if (mounted) {
         setState(() {
+          _pinOffices = [];
           _results = list;
           _searching = false;
         });
@@ -207,6 +224,47 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
     } else {
       setState(() => _error = 'इस स्थान के निर्देशांक नहीं मिल सके। कृपया दूसरा नाम चुनें।');
     }
+  }
+
+  Future<void> _selectPinOffice(PinOffice office) async {
+    setState(() {
+      _searching = true;
+      _error = null;
+    });
+    // Resolve coordinates using free Nominatim/Places search (office name -> district fallback)
+    final queries = [
+      '${office.name}, ${office.district}, ${office.state}',
+      '${office.district}, ${office.state}, ${office.pincode}',
+    ];
+    for (final q in queries) {
+      final matches = await PlacesService.searchPlaces(
+        widget.api,
+        q,
+        biasLat: widget.biasLat,
+        biasLng: widget.biasLng,
+      );
+      if (matches.isNotEmpty) {
+        final place = await PlacesService.resolveSuggestion(widget.api, matches.first);
+        if (place != null && mounted) {
+          setState(() => _searching = false);
+          Navigator.pop(
+            context,
+            SelectedPlace(
+              name: '${office.name} (${office.pincode})',
+              address: '${office.name}, ${office.district}, ${office.state} - ${office.pincode}',
+              lat: place.lat,
+              lng: place.lng,
+            ),
+          );
+          return;
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _error = 'इस पिनकोड क्षेत्र का मैप पॉइंट नहीं मिला। कृपया इलाके का नाम लिखकर चुनें।';
+    });
   }
 
   Future<void> _useCurrentLocation() async {
@@ -303,17 +361,49 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                 )
               else
                 Expanded(
-                  child: _results.isEmpty
-                      ? Center(
-                          child: Text(
-                            _ctrl.text.trim().length < 2
-                                ? 'किसी भी शहर, गाँव, सड़क या स्टेशन का नाम लिखकर खोजें।'
-                                : 'कोई स्थान नहीं मिला। अलग नाम से खोजें।',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
-                          ),
+                  child: _pinOffices.isNotEmpty
+                      ? ListView.separated(
+                          itemCount: _pinOffices.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1, color: AppTheme.cardBorder),
+                          itemBuilder: (_, i) {
+                            final o = _pinOffices[i];
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                              leading: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.lime.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                child: const Icon(Icons.markunread_mailbox_outlined, color: AppTheme.primaryGreen, size: 19),
+                              ),
+                              title: Text(
+                                '${o.name} (${o.pincode})',
+                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                              ),
+                              subtitle: Text(
+                                '${o.district}, ${o.state} · ${o.branchType}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded, color: AppTheme.primaryGreen),
+                              onTap: () => _selectPinOffice(o),
+                            );
+                          },
                         )
-                      : ListView.separated(
+                      : _results.isEmpty
+                          ? Center(
+                              child: Text(
+                                _ctrl.text.trim().length < 2
+                                    ? 'किसी भी शहर, गाँव, सड़क, स्टेशन या 6-अंक PIN कोड से खोजें।'
+                                    : 'कोई स्थान नहीं मिला। अलग नाम या 6-अंक PIN कोड से खोजें।',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                              ),
+                            )
+                          : ListView.separated(
                           itemCount: _results.length,
                           separatorBuilder: (_, __) => const Divider(height: 1, color: AppTheme.cardBorder),
                           itemBuilder: (_, i) {

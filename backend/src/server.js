@@ -11,6 +11,7 @@ const { handleParcelRoutes } = require('./routes/parcels');
 const { handlePaymentRoutes } = require('./routes/payments');
 const { handleLocationRoutes } = require('./routes/location');
 const { handleMapsRoutes } = require('./routes/maps');
+const { handleUtilsRoutes } = require('./routes/utils');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
   const url = new URL(urlPath || '/', `http://${headers.host || 'localhost'}`);
@@ -46,6 +47,7 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
         paymentMode: config.paymentMode,
         razorpayConfigured: Boolean(config.razorpay.keyId && config.razorpay.keySecret),
         googleMapsConfigured: Boolean(config.googleMapsApiKey),
+        geoapifyConfigured: Boolean(config.geoapifyApiKey),
         fareVersion: config.fare.version,
         timestamp: new Date().toISOString(),
       },
@@ -61,7 +63,8 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
     (await handleParcelRoutes(ctx)) ||
     (await handlePaymentRoutes(ctx)) ||
     (await handleLocationRoutes(ctx)) ||
-    (await handleMapsRoutes(ctx));
+    (await handleMapsRoutes(ctx)) ||
+    (await handleUtilsRoutes(ctx));
 
   if (!result) {
     throw new HttpError(404, `Route not found: ${upperMethod} ${pathname}`, 'not_found');

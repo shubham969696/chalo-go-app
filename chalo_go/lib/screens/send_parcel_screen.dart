@@ -164,7 +164,7 @@ class _SendParcelScreenState extends State<SendParcelScreen> {
                     PlaceSearchField(
                       api: widget.api,
                       label: s.isHi ? 'पिकअप स्थान (From)' : 'Pickup (From)',
-                      placeholder: s.isHi ? 'पिकअप खोजें या GPS दबाएँ' : 'Search pickup or tap GPS',
+                      placeholder: s.isHi ? 'पता / 6-अंक PIN कोड या GPS' : 'Address / PIN code or GPS',
                       icon: Icons.alt_route_rounded,
                       value: _pickup,
                       loadingGps: _detectingGps,
@@ -179,7 +179,7 @@ class _SendParcelScreenState extends State<SendParcelScreen> {
                     PlaceSearchField(
                       api: widget.api,
                       label: s.isHi ? 'डिलीवरी स्थान (To)' : 'Drop (To)',
-                      placeholder: s.isHi ? 'जहाँ पार्सल भेजना है वहाँ खोजें...' : 'Search drop location...',
+                      placeholder: s.isHi ? 'पता या 6-अंक PIN कोड खोजें...' : 'Search address or 6-digit PIN...',
                       icon: Icons.location_on_outlined,
                       value: _drop,
                       biasLat: _pickup?.lat,

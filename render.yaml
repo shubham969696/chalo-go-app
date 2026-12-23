@@ -41,6 +41,9 @@ services:
       # Google Maps Platform API Key (kept strictly on server — NEVER put in APK!)
       - key: GOOGLE_MAPS_API_KEY
         sync: false
+      # Optional Geoapify API Key (free autocomplete upgrade between Google & OSM)
+      - key: GEOAPIFY_API_KEY
+        sync: false
       # In-App Auto-Update metadata (optional; configure when publishing a new APK)
       - key: APP_LATEST_VERSION
         sync: false

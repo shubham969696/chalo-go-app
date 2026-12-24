@@ -14,6 +14,7 @@ const { handleMapsRoutes } = require('./routes/maps');
 const { handleUtilsRoutes } = require('./routes/utils');
 const { handleNotificationRoutes } = require('./routes/notifications');
 const { handleChatRoutes } = require('./routes/chat');
+const { handleCallRoutes } = require('./routes/calls');
 const { getEmailOtpProvider } = require('./utils/mailer');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
@@ -72,7 +73,8 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
     (await handleMapsRoutes(ctx)) ||
     (await handleUtilsRoutes(ctx)) ||
     (await handleNotificationRoutes(ctx)) ||
-    (await handleChatRoutes(ctx));
+    (await handleChatRoutes(ctx)) ||
+    (await handleCallRoutes(ctx));
 
   if (!result) {
     throw new HttpError(404, `Route not found: ${upperMethod} ${pathname}`, 'not_found');

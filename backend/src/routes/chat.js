@@ -136,4 +136,4 @@ async function handleChatRoutes({ db, method, pathname, req, body }) {
   return null;
 }
 
-module.exports = { handleChatRoutes, addSystemWelcomeMessage };
+module.exports = { handleChatRoutes, addSystemWelcomeMessage, getParticipantContext };

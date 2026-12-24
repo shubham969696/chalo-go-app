@@ -518,17 +518,25 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
       if (booking.driver_id !== user.id) {
         throw new HttpError(403, 'केवल ड्राइवर यात्रा शुरू कर सकता है।', 'forbidden');
       }
-      if (!['confirmed', 'accepted'].includes(booking.status)) {
-        throw new HttpError(409, 'यात्रा शुरू करने से पहले बुकिंग और भुगतान पुष्टि आवश्यक है।', 'not_confirmed');
+      if (!['confirmed', 'accepted', 'payment_pending'].includes(booking.status)) {
+        throw new HttpError(409, 'यात्रा शुरू करने से पहले बुकिंग स्वीकार होना आवश्यक है।', 'not_confirmed');
       }
       if (booking.start_otp !== otp) {
-        throw new HttpError(400, 'गलत स्टार्ट OTP।', 'invalid_start_otp');
+        throw new HttpError(400, 'गलत स्टार्ट OTP। कृपया यात्री से सही 4-अंकों का OTP पूछें।', 'invalid_start_otp');
       }
       const now = new Date().toISOString();
       db.prepare('UPDATE ride_bookings SET status = ?, started_at = ?, updated_at = ? WHERE id = ?')
         .run('in_progress', now, now, bookingId);
       db.prepare('UPDATE rides SET status = ?, updated_at = ? WHERE id = ? AND status IN (?, ?)')
         .run('in_progress', now, booking.ride_id, 'open', 'full');
+
+      createNotification(db, {
+        userId: booking.rider_id,
+        type: 'ride_started',
+        title: 'आपकी यात्रा शुरू हो गई! 🚗',
+        body: `${booking.pickup_name} → ${booking.drop_name} · सुरक्षित यात्रा की शुभकामनाएँ!`,
+        data: { bookingType: 'ride', bookingId },
+      });
 
       writeAudit(db, {
         actorId: user.id,
@@ -572,6 +580,16 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
         description: `राइड कमाई (${booking.pickup_name} → ${booking.drop_name})`,
       });
 
+      createNotification(db, {
+        userId: booking.rider_id,
+        type: 'ride_completed',
+        title: `यात्रा पूरी हुई! कुल किराया: ₹${Math.round(booking.total_amount)}`,
+        body: booking.payment_status === 'paid'
+          ? `${booking.pickup_name} → ${booking.drop_name} · ऑनलाइन भुगतान पूरा ✓`
+          : `${booking.pickup_name} → ${booking.drop_name} · कृपया ₹${Math.round(booking.total_amount)} का भुगतान करें।`,
+        data: { bookingType: 'ride', bookingId, totalAmount: booking.total_amount, paymentStatus: booking.payment_status },
+      });
+
       writeAudit(db, {
         actorId: user.id,
         action: 'ride_booking.completed',
@@ -583,7 +601,21 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
       return db.prepare('SELECT * FROM ride_bookings WHERE id = ?').get(bookingId);
     });
 
-    return { status: 200, payload: { ok: true, booking: hydrateBooking(db, updated, false) } };
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        booking: hydrateBooking(db, updated, false),
+        paymentSummary: {
+          totalAmount: updated.total_amount,
+          commissionAmount: updated.commission_amount,
+          providerEarning: updated.provider_earning,
+          paymentStatus: updated.payment_status,
+          pickupName: updated.pickup_name,
+          dropName: updated.drop_name,
+        },
+      },
+    };
   }
 
   // POST /api/ride-bookings/:id/cancel — Cancel booking & restore seat + trigger refund if paid

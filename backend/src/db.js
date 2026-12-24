@@ -409,6 +409,33 @@ function createDatabase(dbPath = config.dbPath) {
       qr_image TEXT,
       updated_at TEXT NOT NULL
     );
+
+    -- 18. Native In-App WebRTC Voice Call Signaling (WhatsApp-style audio calls)
+    CREATE TABLE IF NOT EXISTS voice_calls (
+      id TEXT PRIMARY KEY,
+      booking_type TEXT NOT NULL,
+      booking_id TEXT NOT NULL,
+      caller_id TEXT NOT NULL REFERENCES users(id),
+      callee_id TEXT NOT NULL REFERENCES users(id),
+      caller_name TEXT,
+      callee_name TEXT,
+      offer_sdp TEXT,
+      answer_sdp TEXT,
+      status TEXT NOT NULL DEFAULT 'ringing',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      ended_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_voice_calls_callee ON voice_calls(callee_id, status, created_at);
+
+    CREATE TABLE IF NOT EXISTS call_ice_candidates (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      call_id TEXT NOT NULL REFERENCES voice_calls(id) ON DELETE CASCADE,
+      sender_id TEXT NOT NULL,
+      candidate_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_call_ice_call ON call_ice_candidates(call_id, seq);
   `);
 
   // Safe additive column migrations for existing users table

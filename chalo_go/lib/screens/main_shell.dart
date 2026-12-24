@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
+import '../services/call_service.dart';
 import '../services/notification_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
@@ -26,6 +27,7 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     NotificationService.init(widget.api);
+    CallService.startIncomingListener(() => context, widget.api);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) UpdateService.checkAndPrompt(context, widget.api);
     });
@@ -34,6 +36,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void dispose() {
     NotificationService.stop();
+    CallService.stop();
     super.dispose();
   }
 

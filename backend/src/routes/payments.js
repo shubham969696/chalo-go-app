@@ -644,6 +644,47 @@ async function handlePaymentRoutes({ db, method, pathname, req, body, rawBody = 
     };
   }
 
+  // POST /api/payments/cash-confirm — Driver/carrier confirms cash was collected directly from customer
+  if (method === 'POST' && pathname === '/api/payments/cash-confirm') {
+    const user = requireAuth(db, req);
+    const bookingType = body.bookingType === 'parcel' ? 'parcel' : 'ride';
+    const bookingId = String(body.bookingId || '').trim();
+    const now = new Date().toISOString();
+
+    if (bookingType === 'ride') {
+      const b = db.prepare('SELECT * FROM ride_bookings WHERE id = ?').get(bookingId);
+      if (!b) throw new HttpError(404, 'राइड बुकिंग नहीं मिली।', 'booking_not_found');
+      if (b.driver_id !== user.id) {
+        throw new HttpError(403, 'केवल ड्राइवर कैश प्राप्ति की पुष्टि कर सकता है।', 'forbidden');
+      }
+      db.prepare("UPDATE ride_bookings SET payment_status = 'paid', updated_at = ? WHERE id = ?").run(now, bookingId);
+    } else {
+      const p = db.prepare('SELECT * FROM parcels WHERE id = ?').get(bookingId);
+      if (!p) throw new HttpError(404, 'पार्सल नहीं मिला।', 'parcel_not_found');
+      if (p.carrier_id !== user.id) {
+        throw new HttpError(403, 'केवल कैरियर कैश प्राप्ति की पुष्टि कर सकता है।', 'forbidden');
+      }
+      db.prepare("UPDATE parcels SET payment_status = 'paid', updated_at = ? WHERE id = ?").run(now, bookingId);
+    }
+
+    writeAudit(db, {
+      actorId: user.id,
+      action: 'payment.cash_confirmed',
+      entityType: bookingType,
+      entityId: bookingId,
+      newValue: { paymentStatus: 'paid', method: 'cash' },
+    });
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        paymentStatus: 'paid',
+        message: 'कैश भुगतान प्राप्त होने की पुष्टि हो गई! ✓',
+      },
+    };
+  }
+
   // POST /api/ratings
   if (method === 'POST' && pathname === '/api/ratings') {
     const user = requireAuth(db, req);

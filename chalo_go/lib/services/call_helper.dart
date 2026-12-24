@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../screens/in_app_call_screen.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
+import 'api_service.dart';
 
-/// Dual Call Options matching user request:
-///  1. Free In-App Voice Call (Jitsi Meet WebRTC audio room — keeps mobile number private!)
-///  2. Direct SIM Phone Call (`tel:<phone>`)
+/// Dual Call Options right inside ChaloGo:
+///  1. Native WhatsApp-style In-App Audio Call (WebRTC — NO external app, mobile number private!)
+///  2. Direct SIM Phone Call (`tel:<phone>`) fallback
 class CallHelper {
   static Future<void> showCallOptions(
     BuildContext context, {
+    required ApiService api,
+    required String bookingType,
     required String bookingId,
     required String otherName,
     String? otherPhone,
   }) async {
-    final safeRoom = 'chalogo-${bookingId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')}';
     final cleanPhone = otherPhone != null && !otherPhone.startsWith('pending:')
         ? otherPhone.trim()
         : null;
@@ -25,7 +28,7 @@ class CallHelper {
         padding: const EdgeInsets.all(14),
         child: LiquidGlassCard(
           radius: 26,
-          opacity: 0.90,
+          opacity: 0.92,
           padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -37,10 +40,10 @@ class CallHelper {
                     width: 42,
                     height: 42,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF006BD6).withValues(alpha: 0.14),
+                      gradient: const LinearGradient(colors: [Color(0xFF005BEA), Color(0xFF00B4FF)]),
                       borderRadius: BorderRadius.circular(13),
                     ),
-                    child: const Icon(Icons.call_rounded, color: Color(0xFF006BD6)),
+                    child: const Icon(Icons.call_rounded, color: Colors.white),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -52,7 +55,7 @@ class CallHelper {
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.textDark),
                         ),
                         const Text(
-                          'कॉल का तरीका चुनें',
+                          'बिना कोई दूसरा ऐप खोले सीधे बात करें',
                           style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
                         ),
                       ],
@@ -61,26 +64,33 @@ class CallHelper {
                 ],
               ),
               const SizedBox(height: 16),
-              // Option 1: In-app free voice call room (WebRTC)
+              // Option 1: Real Native WhatsApp-style In-App Audio Call
               _CallOptionTile(
                 icon: Icons.headset_mic_rounded,
                 iconBg: const Color(0xFF006BD6),
-                title: 'इन-ऐप वॉइस कॉल (फ्री इंटरनेट कॉल)',
-                subtitle: 'मोबाइल नंबर गोपनीय रहेगा — सुरक्षित ऑडियो कॉल रूम',
-                onTap: () async {
+                title: 'डायरेक्ट इन-ऐप वॉइस कॉल (मुफ़्त)',
+                subtitle: 'सीधे इसी ऐप में WhatsApp जैसी कॉल — नंबर गोपनीय रहेगा',
+                onTap: () {
                   Navigator.pop(ctx);
-                  final uri = Uri.parse(
-                    'https://meet.jit.si/$safeRoom#config.startWithVideoMuted=true&config.prejoinPageEnabled=false',
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      fullscreenDialog: true,
+                      builder: (_) => InAppCallScreen(
+                        api: api,
+                        bookingType: bookingType,
+                        bookingId: bookingId,
+                        otherName: otherName,
+                      ),
+                    ),
                   );
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
                 },
               ),
               const SizedBox(height: 10),
-              // Option 2: Direct phone number call
+              // Option 2: Direct phone number call fallback
               _CallOptionTile(
                 icon: Icons.phone_forwarded_rounded,
-                iconBg: AppTheme.primaryGreen,
-                title: 'फ़ोन नंबर से सीधी कॉल',
+                iconBg: AppTheme.emerald,
+                title: 'फ़ोन नंबर से सीधी कॉल (SIM)',
                 subtitle: cleanPhone != null ? '$cleanPhone पर अपने सिम से कॉल करें' : 'दूसरी पार्टी का मोबाइल नंबर उपलब्ध नहीं है',
                 enabled: cleanPhone != null && cleanPhone.isNotEmpty,
                 onTap: () async {
@@ -120,7 +130,7 @@ class _CallOptionTile extends StatelessWidget {
     return Opacity(
       opacity: enabled ? 1.0 : 0.45,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.9),
+        color: Colors.white.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: enabled ? onTap : null,

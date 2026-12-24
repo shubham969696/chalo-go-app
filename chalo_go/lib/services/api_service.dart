@@ -686,6 +686,54 @@ class ApiService extends ChangeNotifier {
     await _post('/api/ride-bookings/$id/$action', body ?? {});
   }
 
+  Future<Map<String, dynamic>> completeRideBooking(String id) async {
+    return _post('/api/ride-bookings/$id/complete', {});
+  }
+
+  Future<Map<String, dynamic>> confirmCashReceived(String bookingType, String bookingId) async {
+    return _post('/api/payments/cash-confirm', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+    });
+  }
+
+  // ---------- NATIVE IN-APP WEBRTC VOICE CALLING ----------
+  Future<Map<String, dynamic>> startVoiceCall({
+    required String bookingType,
+    required String bookingId,
+    required String offerSdp,
+  }) async {
+    return _post('/api/calls/start', {
+      'bookingType': bookingType,
+      'bookingId': bookingId,
+      'offerSdp': offerSdp,
+    });
+  }
+
+  Future<Map<String, dynamic>?> fetchIncomingCall() async {
+    if (token == null || demoMode) return null;
+    final data = await _get('/api/calls/incoming');
+    final c = data['call'];
+    return c is Map ? c.cast<String, dynamic>() : null;
+  }
+
+  Future<Map<String, dynamic>> fetchCallState(String callId, {int since = 0}) async {
+    return _get('/api/calls/$callId/state?since=$since');
+  }
+
+  Future<Map<String, dynamic>> answerVoiceCall(String callId, String answerSdp) async {
+    return _post('/api/calls/$callId/answer', {'answerSdp': answerSdp});
+  }
+
+  Future<void> sendCallIce(String callId, List<Map<String, dynamic>> candidates) async {
+    if (candidates.isEmpty) return;
+    await _post('/api/calls/$callId/ice', {'candidates': candidates});
+  }
+
+  Future<void> endVoiceCall(String callId) async {
+    await _post('/api/calls/$callId/end', {});
+  }
+
   // ---------- PARCELS ----------
   Future<ParcelModel> createParcel({
     required SelectedPlace pickup,

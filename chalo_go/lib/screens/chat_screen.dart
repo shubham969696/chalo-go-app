@@ -216,6 +216,8 @@ class _ChatScreenState extends State<ChatScreen> {
                           borderRadius: BorderRadius.circular(12),
                           onTap: () => CallHelper.showCallOptions(
                             context,
+                            api: widget.api,
+                            bookingType: widget.bookingType,
                             bookingId: widget.bookingId,
                             otherName: widget.otherName,
                             otherPhone: _resolvedPhone,

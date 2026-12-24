@@ -380,6 +380,280 @@ class _BookingsScreenState extends State<BookingsScreen> {
     );
   }
 
+  Future<void> _showStartRideOtpDialog(RideBookingModel b) async {
+    final otpCtrl = TextEditingController();
+    bool starting = false;
+    String? err;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !starting,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: const Color(0xFFF3F8FF),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Row(
+            children: [
+              Icon(Icons.verified_user_rounded, color: Color(0xFF006BD6)),
+              SizedBox(width: 8),
+              Expanded(child: Text('राइड शुरू करने के लिए OTP डालें', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${b.riderName} से 4-अंकों का स्टार्ट OTP पूछकर यहाँ दर्ज करें।',
+                style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: otpCtrl,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: 10),
+                decoration: InputDecoration(
+                  hintText: '••••',
+                  counterText: '',
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(err!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, fontWeight: FontWeight.w700)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: starting ? null : () => Navigator.pop(ctx), child: const Text('रद्द')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF006BD6),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: starting
+                  ? null
+                  : () async {
+                      final otp = otpCtrl.text.trim();
+                      if (otp.length != 4) {
+                        setD(() => err = 'कृपया सही 4-अंकों का OTP डालें।');
+                        return;
+                      }
+                      setD(() {
+                        starting = true;
+                        err = null;
+                      });
+                      try {
+                        await widget.api.rideBookingAction(b.id, 'start', body: {'otp': otp});
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('OTP सत्यापित! यात्रा शुरू हो गई है। 🚗'),
+                            backgroundColor: AppTheme.emerald,
+                          ),
+                        );
+                        setState(() => _filter = 'active');
+                        _load();
+                      } catch (e) {
+                        setD(() {
+                          starting = false;
+                          err = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: starting
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('राइड शुरू करें', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _completeRideAndShowPayment(RideBookingModel b) async {
+    try {
+      final res = await widget.api.completeRideBooking(b.id);
+      if (!mounted) return;
+      final sum = (res['paymentSummary'] as Map?)?.cast<String, dynamic>();
+      final total = (sum?['totalAmount'] as num?)?.toDouble() ?? b.totalAmount;
+      final comm = (sum?['commissionAmount'] as num?)?.toDouble() ?? b.commissionAmount;
+      final earn = (sum?['providerEarning'] as num?)?.toDouble() ?? b.providerEarning;
+      final pStatus = sum?['paymentStatus']?.toString() ?? b.paymentStatus;
+      setState(() => _filter = 'completed');
+      await _load();
+      if (!mounted) return;
+      await _showPaymentSummarySheet(
+        bookingId: b.id,
+        pickup: b.pickupName,
+        drop: b.dropName,
+        totalAmount: total,
+        commission: comm,
+        earning: earn,
+        paymentStatus: pStatus,
+        isDriver: true,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: AppTheme.danger),
+      );
+    }
+  }
+
+  Future<void> _showPaymentSummarySheet({
+    required String bookingId,
+    required String pickup,
+    required String drop,
+    required double totalAmount,
+    required double commission,
+    required double earning,
+    required String paymentStatus,
+    required bool isDriver,
+  }) async {
+    final isPaid = paymentStatus == 'paid';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFE6F4FF), Color(0xFFF6FAFF), Color(0xFFEAF7F1)],
+          ),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(4))),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xFF1F9D55), Color(0xFF42C577)]),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 28),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('राइड पूरी हुई! 🎉', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
+                      Text('भुगतान विवरण (Payment Summary)', style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            LiquidGlassCard(
+              radius: 20,
+              opacity: 0.90,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Text('$pickup → $drop', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.textMuted)),
+                  const SizedBox(height: 8),
+                  const Text('कुल किराया (Total Payment)', style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted, fontWeight: FontWeight.w700)),
+                  Text(
+                    '₹${totalAmount.toStringAsFixed(0)}',
+                    style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w900, color: Color(0xFF042B5E)),
+                  ),
+                  const SizedBox(height: 8),
+                  FigmaPill(
+                    label: isPaid
+                        ? 'भुगतान पूरा हो चुका है ✓'
+                        : paymentStatus == 'cash_on_ride'
+                            ? 'यात्री से कैश (Cash) लेना है'
+                            : 'भुगतान बाकी है (Cash / UPI / QR)',
+                    background: isPaid ? const Color(0xFFD8F5E3) : const Color(0xFFFFF0D9),
+                    foreground: isPaid ? const Color(0xFF0C6B37) : const Color(0xFF9A5800),
+                  ),
+                  if (isDriver) ...[
+                    const Divider(height: 22),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('ऐप शुल्क (10%)', style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
+                        Text('- ₹${commission.toStringAsFixed(0)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.danger)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('आपकी शुद्ध कमाई', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                        Text('₹${earning.toStringAsFixed(0)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.emerald)),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (isDriver && !isPaid)
+              FigmaPrimaryButton(
+                label: 'कैश / पेमेंट मिल गया (Confirm Paid) ✓',
+                backgroundColor: AppTheme.emerald,
+                foregroundColor: Colors.white,
+                onPressed: () async {
+                  try {
+                    await widget.api.confirmCashReceived('ride', bookingId);
+                    if (!ctx.mounted) return;
+                    Navigator.pop(ctx);
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('भुगतान प्राप्त होने की पुष्टि हो गई! ✅'), backgroundColor: AppTheme.emerald),
+                    );
+                    _load();
+                  } catch (e) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+                  }
+                },
+              )
+            else if (!isDriver && !isPaid)
+              FigmaPrimaryButton(
+                label: 'अभी भुगतान करें (Cash / UPI / QR)',
+                backgroundColor: const Color(0xFF006BD6),
+                foregroundColor: Colors.white,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showPaymentOptions('ride', bookingId, totalAmount, AppStrings(widget.api.language));
+                },
+              )
+            else
+              FigmaPrimaryButton(
+                label: 'ठीक है',
+                backgroundColor: const Color(0xFF006BD6),
+                foregroundColor: Colors.white,
+                onPressed: () => Navigator.pop(ctx),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _paymentBadge(String paymentStatus, bool pendingPay, AppStrings s) {
     if (paymentStatus == 'cash_on_ride' || paymentStatus == 'cash_on_delivery') {
       return FigmaPill(
@@ -559,20 +833,53 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                 ),
                                               ],
                                             ),
-                                            if (b.startOtp != null)
+                                            if (b.startOtp != null && b.status != 'cancelled' && b.status != 'completed')
                                               Container(
-                                                margin: const EdgeInsets.only(top: 9),
-                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                                margin: const EdgeInsets.only(top: 10),
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                                 decoration: BoxDecoration(
-                                                  color: const Color(0xFF006BD6).withValues(alpha: 0.11),
-                                                  borderRadius: BorderRadius.circular(10),
+                                                  color: const Color(0xFF006BD6).withValues(alpha: 0.12),
+                                                  borderRadius: BorderRadius.circular(12),
+                                                  border: Border.all(color: const Color(0xFF006BD6).withValues(alpha: 0.30)),
                                                 ),
-                                                child: Text(
-                                                  'स्टार्ट OTP: ${b.startOtp}',
-                                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: Color(0xFF005BEA)),
+                                                child: Row(
+                                                  children: [
+                                                    const Icon(Icons.key_rounded, size: 17, color: Color(0xFF005BEA)),
+                                                    const SizedBox(width: 7),
+                                                    Text(
+                                                      'स्टार्ट OTP: ${b.startOtp}',
+                                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF005BEA), letterSpacing: 1.5),
+                                                    ),
+                                                    const Spacer(),
+                                                    const Text(
+                                                      'ड्राइवर को बताएँ',
+                                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF042B5E)),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                            if (pendingPay || (isDriver && b.status == 'requested') || (b.status != 'cancelled' && b.status != 'completed'))
+                                            if (b.status == 'completed')
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: 10),
+                                                child: FigmaPrimaryButton(
+                                                  label: b.paymentStatus == 'paid'
+                                                      ? 'किराया रसीद देखें (₹${b.totalAmount.toStringAsFixed(0)} Paid ✓)'
+                                                      : 'कुल भुगतान देखें: ₹${b.totalAmount.toStringAsFixed(0)}',
+                                                  backgroundColor: b.paymentStatus == 'paid' ? AppTheme.emerald : const Color(0xFFFF7A00),
+                                                  foregroundColor: Colors.white,
+                                                  onPressed: () => _showPaymentSummarySheet(
+                                                    bookingId: b.id,
+                                                    pickup: b.pickupName,
+                                                    drop: b.dropName,
+                                                    totalAmount: b.totalAmount,
+                                                    commission: b.commissionAmount,
+                                                    earning: b.providerEarning,
+                                                    paymentStatus: b.paymentStatus,
+                                                    isDriver: isDriver,
+                                                  ),
+                                                ),
+                                              ),
+                                            if (pendingPay || (isDriver && b.status != 'cancelled' && b.status != 'completed') || (b.status != 'cancelled' && b.status != 'completed'))
                                               Padding(
                                                 padding: const EdgeInsets.only(top: 12),
                                                 child: Column(
@@ -640,6 +947,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                             ),
                                                             onPressed: () => CallHelper.showCallOptions(
                                                               context,
+                                                              api: widget.api,
+                                                              bookingType: 'ride',
                                                               bookingId: b.id,
                                                               otherName: isDriver ? b.riderName : b.driverName,
                                                               otherPhone: isDriver ? b.riderPhone : b.driverPhone,
@@ -651,6 +960,25 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                       ],
                                                     ),
                                                     const SizedBox(height: 8),
+                                                    // Driver Start Ride (with OTP) & Complete Ride (with Payment Summary!)
+                                                    if (isDriver && ['accepted', 'payment_pending', 'confirmed'].contains(b.status)) ...[
+                                                      FigmaPrimaryButton(
+                                                        label: s.isHi ? 'राइड शुरू करें (OTP डालें)' : 'Start Ride (Enter OTP)',
+                                                        backgroundColor: const Color(0xFF006BD6),
+                                                        foregroundColor: Colors.white,
+                                                        onPressed: () => _showStartRideOtpDialog(b),
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                    ],
+                                                    if (isDriver && b.status == 'in_progress') ...[
+                                                      FigmaPrimaryButton(
+                                                        label: s.isHi ? 'राइड समाप्त करें (₹${b.totalAmount.toStringAsFixed(0)} देखें)' : 'Complete Ride',
+                                                        backgroundColor: AppTheme.emerald,
+                                                        foregroundColor: Colors.white,
+                                                        onPressed: () => _completeRideAndShowPayment(b),
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                    ],
                                                     Row(
                                                       children: [
                                                         if (pendingPay)
@@ -674,7 +1002,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                               },
                                                             ),
                                                           ),
-                                                        if (b.status != 'cancelled' && b.status != 'completed') ...[
+                                                        if (b.status != 'cancelled' && b.status != 'completed' && b.status != 'in_progress') ...[
                                                           const SizedBox(width: 6),
                                                           TextButton(
                                                             onPressed: () async {
@@ -833,6 +1161,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                           final isCarrier = widget.api.user?.id == p.carrierId;
                                                           CallHelper.showCallOptions(
                                                             context,
+                                                            api: widget.api,
+                                                            bookingType: 'parcel',
                                                             bookingId: p.id,
                                                             otherName: isCarrier ? (p.senderName ?? 'Sender') : (p.carrierName ?? 'Carrier'),
                                                             otherPhone: isCarrier ? p.senderPhone : p.carrierPhone,

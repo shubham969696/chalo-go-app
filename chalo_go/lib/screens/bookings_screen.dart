@@ -913,52 +913,68 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                                       ),
                                                     ),
                                                     const SizedBox(height: 8),
-                                                    Row(
-                                                      children: [
-                                                        Expanded(
-                                                          child: OutlinedButton.icon(
-                                                            style: OutlinedButton.styleFrom(
-                                                              backgroundColor: Colors.white.withValues(alpha: 0.72),
-                                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-                                                            ),
-                                                            onPressed: () => Navigator.push(
-                                                              context,
-                                                              MaterialPageRoute(
-                                                                builder: (_) => ChatScreen(
-                                                                  api: widget.api,
-                                                                  bookingType: 'ride',
-                                                                  bookingId: b.id,
-                                                                  otherName: isDriver ? b.riderName : b.driverName,
-                                                                  otherPhone: isDriver ? b.riderPhone : b.driverPhone,
-                                                                  routeSummary: '${b.pickupName} → ${b.dropName}',
+                                                    if (['accepted', 'payment_pending', 'confirmed', 'in_progress'].contains(b.status))
+                                                      Row(
+                                                        children: [
+                                                          Expanded(
+                                                            child: OutlinedButton.icon(
+                                                              style: OutlinedButton.styleFrom(
+                                                                backgroundColor: Colors.white.withValues(alpha: 0.72),
+                                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                                                              ),
+                                                              onPressed: () => Navigator.push(
+                                                                context,
+                                                                MaterialPageRoute(
+                                                                  builder: (_) => ChatScreen(
+                                                                    api: widget.api,
+                                                                    bookingType: 'ride',
+                                                                    bookingId: b.id,
+                                                                    otherName: isDriver ? b.riderName : b.driverName,
+                                                                    otherPhone: isDriver ? b.riderPhone : b.driverPhone,
+                                                                    routeSummary: '${b.pickupName} → ${b.dropName}',
+                                                                  ),
                                                                 ),
                                                               ),
+                                                              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF006BD6)),
+                                                              label: Text(s.isHi ? 'चैट' : 'Chat', style: const TextStyle(color: Color(0xFF006BD6), fontWeight: FontWeight.w800)),
                                                             ),
-                                                            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF006BD6)),
-                                                            label: Text(s.isHi ? 'चैट' : 'Chat', style: const TextStyle(color: Color(0xFF006BD6), fontWeight: FontWeight.w800)),
                                                           ),
-                                                        ),
-                                                        const SizedBox(width: 8),
-                                                        Expanded(
-                                                          child: OutlinedButton.icon(
-                                                            style: OutlinedButton.styleFrom(
-                                                              backgroundColor: Colors.white.withValues(alpha: 0.72),
-                                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                                                          const SizedBox(width: 8),
+                                                          Expanded(
+                                                            child: OutlinedButton.icon(
+                                                              style: OutlinedButton.styleFrom(
+                                                                backgroundColor: Colors.white.withValues(alpha: 0.72),
+                                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                                                              ),
+                                                              onPressed: () => CallHelper.showCallOptions(
+                                                                context,
+                                                                api: widget.api,
+                                                                bookingType: 'ride',
+                                                                bookingId: b.id,
+                                                                otherName: isDriver ? b.riderName : b.driverName,
+                                                                otherPhone: isDriver ? b.riderPhone : b.driverPhone,
+                                                              ),
+                                                              icon: const Icon(Icons.call_rounded, size: 16, color: AppTheme.emerald),
+                                                              label: Text(s.isHi ? 'कॉल' : 'Call', style: const TextStyle(color: AppTheme.emerald, fontWeight: FontWeight.w800)),
                                                             ),
-                                                            onPressed: () => CallHelper.showCallOptions(
-                                                              context,
-                                                              api: widget.api,
-                                                              bookingType: 'ride',
-                                                              bookingId: b.id,
-                                                              otherName: isDriver ? b.riderName : b.driverName,
-                                                              otherPhone: isDriver ? b.riderPhone : b.driverPhone,
-                                                            ),
-                                                            icon: const Icon(Icons.call_rounded, size: 16, color: AppTheme.emerald),
-                                                            label: Text(s.isHi ? 'कॉल' : 'Call', style: const TextStyle(color: AppTheme.emerald, fontWeight: FontWeight.w800)),
                                                           ),
+                                                        ],
+                                                      )
+                                                    else if (b.status == 'requested')
+                                                      Container(
+                                                        width: double.infinity,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                                        decoration: BoxDecoration(
+                                                          color: const Color(0xFFFFF4DE),
+                                                          borderRadius: BorderRadius.circular(12),
+                                                          border: Border.all(color: const Color(0xFFFFD580)),
                                                         ),
-                                                      ],
-                                                    ),
+                                                        child: const Text(
+                                                          '⏳ राइड स्वीकार होने के बाद ही चैट और कॉल खुलेगा',
+                                                          textAlign: TextAlign.center,
+                                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF8A5300)),
+                                                        ),
+                                                      ),
                                                     const SizedBox(height: 8),
                                                     // Driver Start Ride (with OTP) & Complete Ride (with Payment Summary!)
                                                     if (isDriver && ['accepted', 'payment_pending', 'confirmed'].contains(b.status)) ...[

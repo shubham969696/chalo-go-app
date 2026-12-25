@@ -303,7 +303,7 @@ class NotificationService {
         final isRecent = createdAt == null || now.difference(createdAt).inMinutes.abs() <= 20;
         if (!item.isRead && isRecent && alerted < 3) {
           alerted++;
-          final isBookingEvent = ['ride_request', 'ride_accepted', 'parcel_accepted', 'booking_confirmed']
+          final isBookingEvent = ['ride_request', 'open_ride_request', 'ride_accepted', 'parcel_accepted', 'booking_confirmed']
               .contains(item.type);
           await showSoundAlert(
             id: item.id.hashCode & 0x7FFFFFFF,
@@ -312,7 +312,9 @@ class NotificationService {
             imageUrl: item.data?['imageUrl']?.toString(),
             useBookingHorn: isBookingEvent,
           );
-          if (item.type == 'ride_request' && onIncomingRideRequest != null) {
+          final isIncomingOwn = item.data?['riderId']?.toString() == api.user?.id;
+          if ((item.type == 'ride_request' || (item.type == 'open_ride_request' && !isIncomingOwn)) &&
+              onIncomingRideRequest != null) {
             onIncomingRideRequest!(item);
           }
         }

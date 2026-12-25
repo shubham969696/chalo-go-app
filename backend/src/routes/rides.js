@@ -112,6 +112,280 @@ function hydrateBooking(db, row, includeOtp = false) {
 }
 
 async function handleRideRoutes({ db, method, pathname, req, body, url }) {
+  // ---------- OPEN PASSENGER RIDE REQUESTS (Broadcast to ALL users — NO auto-assign!) ----------
+  // POST /api/ride-requests
+  if (method === 'POST' && pathname === '/api/ride-requests') {
+    const user = requireAuth(db, req);
+    const pickupLat = Number(body.pickupLat);
+    const pickupLng = Number(body.pickupLng);
+    const dropLat = Number(body.dropLat);
+    const dropLng = Number(body.dropLng);
+    const pickupName = String(body.pickupName || '').trim();
+    const dropName = String(body.dropName || '').trim();
+    const vehicleType = String(body.vehicleType || 'car').trim();
+    const seats = Math.max(1, Math.min(8, Number(body.seats || 1)));
+    const paymentMethod = ['cash', 'upi', 'qr', 'wallet', 'razorpay'].includes(body.paymentMethod)
+      ? body.paymentMethod
+      : 'cash';
+
+    if (!pickupName || !dropName || !Number.isFinite(pickupLat) || !Number.isFinite(dropLat)) {
+      throw new HttpError(400, 'कृपया सही पिकअप और गंतव्य स्थान चुनें।', 'invalid_locations');
+    }
+
+    const distanceKm = Number.isFinite(Number(body.distanceKm)) && Number(body.distanceKm) > 0
+      ? Number(body.distanceKm)
+      : estimateRoadDistanceKm(pickupLat, pickupLng, dropLat, dropLng);
+
+    const fare = calculateRideFare({
+      distanceKm,
+      detourKm: 0,
+      vehicleType,
+      seats,
+    });
+
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const riderName = user.name || 'ChaloGo यात्री';
+
+    runTransaction(db, () => {
+      db.prepare(`
+        INSERT INTO ride_requests (
+          id, rider_id, pickup_name, pickup_lat, pickup_lng,
+          drop_name, drop_lat, drop_lng,
+          vehicle_type, seats, distance_km, total_amount,
+          fare_breakdown_json, payment_method, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)
+      `).run(
+        id, user.id, pickupName, pickupLat, pickupLng,
+        dropName, dropLat, dropLng,
+        vehicleType, seats, distanceKm, fare.totalAmount,
+        JSON.stringify(fare), paymentMethod, now, now
+      );
+
+      // Broadcast to EVERY ChaloGo user so anyone who can drop them can accept!
+      createNotification(db, {
+        userId: '*',
+        type: 'open_ride_request',
+        title: `🚕 ${riderName} को राइड चाहिए!`,
+        body: `${pickupName} → ${dropName} · ${vehicleType.toUpperCase()} · ₹${Math.round(fare.totalAmount)} — क्या आप छोड़ सकते हैं?`,
+        data: {
+          rideRequestId: id,
+          riderId: user.id,
+          riderName,
+          pickupName,
+          dropName,
+          vehicleType,
+          seats,
+          distanceKm,
+          totalAmount: fare.totalAmount,
+        },
+      });
+    });
+
+    return {
+      status: 201,
+      payload: {
+        ok: true,
+        request: {
+          id,
+          riderId: user.id,
+          riderName,
+          pickupName,
+          pickupLat,
+          pickupLng,
+          dropName,
+          dropLat,
+          dropLng,
+          vehicleType,
+          seats,
+          distanceKm,
+          totalAmount: fare.totalAmount,
+          fareBreakdown: fare,
+          paymentMethod,
+          status: 'open',
+          createdAt: now,
+        },
+      },
+    };
+  }
+
+  // GET /api/ride-requests/open — List all open passenger ride requests
+  if (method === 'GET' && pathname === '/api/ride-requests/open') {
+    requireAuth(db, req);
+    const rows = db.prepare(`
+      SELECT rr.*, u.name AS rider_name, u.phone AS rider_phone
+      FROM ride_requests rr
+      JOIN users u ON u.id = rr.rider_id
+      WHERE rr.status = 'open'
+      ORDER BY rr.created_at DESC
+      LIMIT 40
+    `).all();
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        requests: rows.map((r) => ({
+          id: r.id,
+          riderId: r.rider_id,
+          riderName: r.rider_name || 'ChaloGo यात्री',
+          pickupName: r.pickup_name,
+          pickupLat: r.pickup_lat,
+          pickupLng: r.pickup_lng,
+          dropName: r.drop_name,
+          dropLat: r.drop_lat,
+          dropLng: r.drop_lng,
+          vehicleType: r.vehicle_type,
+          seats: r.seats,
+          distanceKm: r.distance_km,
+          totalAmount: r.total_amount,
+          paymentMethod: r.payment_method,
+          status: r.status,
+          createdAt: r.created_at,
+        })),
+      },
+    };
+  }
+
+  // GET /api/ride-requests/:id
+  const rrDetailMatch = pathname.match(/^\/api\/ride-requests\/([^/]+)$/);
+  if (method === 'GET' && rrDetailMatch && rrDetailMatch[1] !== 'open') {
+    requireAuth(db, req);
+    const r = db.prepare(`
+      SELECT rr.*, u.name AS rider_name
+      FROM ride_requests rr
+      JOIN users u ON u.id = rr.rider_id
+      WHERE rr.id = ?
+    `).get(rrDetailMatch[1]);
+    if (!r) throw new HttpError(404, 'राइड अनुरोध नहीं मिला।', 'request_not_found');
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        request: {
+          id: r.id,
+          riderId: r.rider_id,
+          riderName: r.rider_name || 'ChaloGo यात्री',
+          pickupName: r.pickup_name,
+          pickupLat: r.pickup_lat,
+          pickupLng: r.pickup_lng,
+          dropName: r.drop_name,
+          dropLat: r.drop_lat,
+          dropLng: r.drop_lng,
+          vehicleType: r.vehicle_type,
+          seats: r.seats,
+          distanceKm: r.distance_km,
+          totalAmount: r.total_amount,
+          paymentMethod: r.payment_method,
+          status: r.status,
+          createdBookingId: r.created_booking_id,
+          createdAt: r.created_at,
+        },
+      },
+    };
+  }
+
+  // POST /api/ride-requests/:id/accept — ANY user accepts & claims the ride atomically!
+  const rrAcceptMatch = pathname.match(/^\/api\/ride-requests\/([^/]+)\/accept$/);
+  if (method === 'POST' && rrAcceptMatch) {
+    const user = requireAuth(db, req);
+    const reqId = rrAcceptMatch[1];
+
+    const result = runTransaction(db, () => {
+      const rr = db.prepare('SELECT * FROM ride_requests WHERE id = ?').get(reqId);
+      if (!rr) throw new HttpError(404, 'राइड अनुरोध नहीं मिला।', 'request_not_found');
+      if (rr.rider_id === user.id) {
+        throw new HttpError(400, 'आप अपना ही राइड अनुरोध स्वीकार नहीं कर सकते।', 'cannot_accept_own');
+      }
+      if (rr.status !== 'open') {
+        throw new HttpError(409, 'यह राइड किसी अन्य साथी ने पहले ही स्वीकार कर ली है।', 'already_accepted');
+      }
+
+      const now = new Date().toISOString();
+      const rideId = crypto.randomUUID();
+      const bookingId = crypto.randomUUID();
+      const startOtp = generateOtp(4);
+      const fare = JSON.parse(rr.fare_breakdown_json);
+      const riderRow = db.prepare('SELECT name FROM users WHERE id = ?').get(rr.rider_id);
+      const driverName = user.name || 'ChaloGo साथी';
+      const riderName = riderRow?.name || 'यात्री';
+
+      // Create matching ride row owned by the acceptor
+      db.prepare(`
+        INSERT INTO rides (
+          id, driver_id, vehicle_type, origin_name, origin_lat, origin_lng,
+          dest_name, dest_lat, dest_lng, departure_time, expires_at,
+          total_seats, available_seats, distance_km, estimated_duration_min,
+          suggested_fare, commission_rate, fare_version, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'in_progress', ?, ?)
+      `).run(
+        rideId, user.id, rr.vehicle_type, rr.pickup_name, rr.pickup_lat, rr.pickup_lng,
+        rr.drop_name, rr.drop_lat, rr.drop_lng, now, new Date(Date.now() + 6 * 3600 * 1000).toISOString(),
+        rr.seats, rr.distance_km, estimateDurationMin(rr.distance_km),
+        rr.total_amount, fare.commissionRate ?? config.fare.commissionRate, fare.fareVersion || config.fare.version,
+        now, now
+      );
+
+      // Create accepted booking between customer (Anu) and acceptor
+      db.prepare(`
+        INSERT INTO ride_bookings (
+          id, ride_id, rider_id, driver_id,
+          pickup_name, pickup_lat, pickup_lng,
+          drop_name, drop_lat, drop_lng,
+          seats_requested, route_distance_km, detour_km, detour_min, match_score,
+          fare_breakdown_json, fare_version,
+          total_amount, commission_amount, provider_earning, tax_amount, gateway_fee,
+          start_otp, status, payment_status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 100, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 'unpaid', ?, ?)
+      `).run(
+        bookingId, rideId, rr.rider_id, user.id,
+        rr.pickup_name, rr.pickup_lat, rr.pickup_lng,
+        rr.drop_name, rr.drop_lat, rr.drop_lng,
+        rr.seats, rr.distance_km,
+        rr.fare_breakdown_json, fare.fareVersion || config.fare.version,
+        fare.totalAmount, fare.commissionAmount, fare.providerEarning, fare.taxAmount || 0, fare.gatewayFee || 0,
+        startOtp, now, now
+      );
+
+      db.prepare(`
+        UPDATE ride_requests
+        SET status = 'accepted', accepted_by = ?, created_ride_id = ?, created_booking_id = ?, updated_at = ?
+        WHERE id = ?
+      `).run(user.id, rideId, bookingId, now, reqId);
+
+      // Welcome chat message so both can chat & call immediately
+      addSystemWelcomeMessage(db, {
+        bookingType: 'ride',
+        bookingId,
+        message: `नमस्ते ${riderName} जी! 🎉 आपकी राइड (${rr.pickup_name} → ${rr.drop_name}) ${driverName} ने स्वीकार कर ली है। आप दोनों यहाँ सीधे चैट या कॉल कर सकते हैं। सुरक्षित यात्रा! 🚗`,
+      });
+
+      // Horn notification back to customer (Anu)!
+      createNotification(db, {
+        userId: rr.rider_id,
+        type: 'ride_accepted',
+        title: `आपकी राइड स्वीकार हो गई! 🎉`,
+        body: `${driverName} आपको लेने आ रहे हैं · Start OTP: ${startOtp}`,
+        data: { bookingId, rideId, driverName, startOtp },
+      });
+
+      return hydrateBooking(db, db.prepare('SELECT * FROM ride_bookings WHERE id = ?').get(bookingId), true);
+    });
+
+    return { status: 200, payload: { ok: true, booking: result } };
+  }
+
+  // POST /api/ride-requests/:id/cancel
+  const rrCancelMatch = pathname.match(/^\/api\/ride-requests\/([^/]+)\/cancel$/);
+  if (method === 'POST' && rrCancelMatch) {
+    const user = requireAuth(db, req);
+    const reqId = rrCancelMatch[1];
+    const rr = db.prepare('SELECT * FROM ride_requests WHERE id = ?').get(reqId);
+    if (!rr) throw new HttpError(404, 'राइड अनुरोध नहीं मिला।', 'request_not_found');
+    if (rr.rider_id !== user.id) throw new HttpError(403, 'केवल यात्री ही रद्द कर सकता है।', 'forbidden');
+    db.prepare("UPDATE ride_requests SET status = 'cancelled', updated_at = ? WHERE id = ?").run(new Date().toISOString(), reqId);
+    return { status: 200, payload: { ok: true, status: 'cancelled' } };
+  }
+
   // POST /api/rides — Offer Ride (Driver posts journey)
   if (method === 'POST' && pathname === '/api/rides') {
     const user = requireAuth(db, req);

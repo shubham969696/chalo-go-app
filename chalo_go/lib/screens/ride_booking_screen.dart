@@ -10,6 +10,7 @@ import '../services/places_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/place_search_field.dart';
 import '../widgets/ride_booking_widgets.dart';
+import '../widgets/ride_popups.dart';
 import 'bookings_screen.dart';
 import 'chat_screen.dart';
 import 'live_map_screen.dart';
@@ -574,173 +575,51 @@ class _RideBookingScreenState extends State<RideBookingScreen> {
     try {
       final opt = _activeOption;
       final dist = _roadDistanceKm ?? ApiService.estimateDistanceKm(_pickup!, _drop!);
-      // 1. Fetch latest authoritative fare from backend
-      await widget.api.fetchFareQuote(
+
+      // 1. Fetch latest authoritative fare from backend (synced with Admin Panel!)
+      final quote = await widget.api.fetchFareQuote(
         serviceType: 'ride',
         distanceKm: dist,
         vehicleType: opt.apiVehicleType,
         seats: 1,
       );
-      // 2. Check real available rides matching this route
-      final matches = await widget.api.searchRides(
+
+      // 2. Create an OPEN Ride Request broadcast to ALL ChaloGo users!
+      //    NEVER auto-assigns to Karan Verma or any random previous ride!
+      final req = await widget.api.createRideRequest(
         pickup: _pickup!,
         drop: _drop!,
+        vehicleType: opt.apiVehicleType,
         seats: 1,
-        maxDetourKm: 15,
+        distanceKm: dist,
+        paymentMethod: _paymentMethod,
       );
       if (!mounted) return;
 
-      if (matches.isEmpty) {
-        // Check if there are any open rides on other routes to show honestly
-        List<RideModel> openRides = [];
-        try {
-          openRides = await widget.api.fetchOpenRides();
-        } catch (_) {}
-        if (!mounted) return;
-        setState(() => _bookingInProgress = false);
-        _showNoMatchSheet(openRides);
-        return;
-      }
+      final totalAmount = (req['totalAmount'] as num?)?.toDouble() ?? quote.totalAmount;
 
-      // Prefer matching vehicle type if available, else best match score
-      final chosen = matches.firstWhere(
-        (m) => m.ride.vehicleType == opt.apiVehicleType || (opt.id == 'mini' && m.ride.vehicleType == 'car'),
-        orElse: () => matches.first,
-      );
-
-      final booking = await widget.api.bookRide(
-        match: chosen,
-        pickup: _pickup!,
-        drop: _drop!,
-        seats: 1,
+      // Play ChaloGo ride-booked Horn confirmation sound!
+      await NotificationService.playBookingHornAlert(
+        title: 'राइड अनुरोध सभी को भेज दिया गया! 📯',
+        body: '${_pickup!.name} → ${_drop!.name} · ₹${totalAmount.round()} — जो पहले स्वीकार करेगा वो आपको छोड़ देगा।',
       );
       if (!mounted) return;
 
-      // If rider selected Cash upfront, record it cleanly
-      if (_paymentMethod == 'cash') {
-        try {
-          await widget.api.selectCashPayment('ride', booking.id);
-        } catch (_) {}
-      }
-
-      if (!mounted) return;
-      _showConfirmationSheet(
-        isParcel: false,
-        title: 'राइड बुक हो गई! 🎉',
-        subtitle: '${booking.driverName} · ${_pickup!.name} → ${_drop!.name}',
-        amount: booking.totalAmount,
-        primaryOtpLabel: 'स्टार्ट OTP (ड्राइवर को बताएँ)',
-        primaryOtp: booking.startOtp,
-        bookingId: booking.id,
-        otherName: booking.driverName,
-        otherPhone: booking.driverPhone,
+      await showBookingRequestedDialog(
+        context,
+        driverName: 'सभी ChaloGo साथी (स्वीकार करने की प्रतीक्षा)',
+        originName: _pickup!.name,
+        destName: _drop!.name,
+        totalAmount: totalAmount,
+        onViewBookings: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)));
+        },
       );
     } catch (e) {
       _toast(e.toString().replaceFirst('Exception: ', ''), isError: true);
     } finally {
       if (mounted) setState(() => _bookingInProgress = false);
     }
-  }
-
-  void _showNoMatchSheet(List<RideModel> openRides) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.65),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(4)))),
-            const SizedBox(height: 14),
-            const Text('इस रूट पर अभी कोई राइड उपलब्ध नहीं है', style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w900, color: Color(0xFF0C1E33))),
-            const SizedBox(height: 4),
-            Text(
-              '${_pickup?.name ?? ""} → ${_drop?.name ?? ""} पर अभी कोई ड्राइवर लाइव नहीं है।',
-              style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-            ),
-            const SizedBox(height: 12),
-            if (openRides.isNotEmpty) ...[
-              const Text('अन्य उपलब्ध राइड्स:', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: min(openRides.length, 5),
-                  itemBuilder: (_, i) {
-                    final r = openRides[i];
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFE6F0FF),
-                        child: Icon(Icons.directions_car_filled_rounded, color: Color(0xFF006BD6)),
-                      ),
-                      title: Text('${r.originName} → ${r.destName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
-                      subtitle: Text('${r.driverName} · ${r.availableSeats} सीट · ₹${r.suggestedFare.round()}', style: const TextStyle(fontSize: 11.5)),
-                      trailing: ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF006BD6), foregroundColor: Colors.white),
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          try {
-                            final b = await widget.api.bookRideById(
-                              rideId: r.id,
-                              pickupName: r.originName,
-                              pickupLat: r.originLat,
-                              pickupLng: r.originLng,
-                              dropName: r.destName,
-                              dropLat: r.destLat,
-                              dropLng: r.destLng,
-                              seats: 1,
-                            );
-                            if (!mounted) return;
-                            _showConfirmationSheet(
-                              isParcel: false,
-                              title: 'राइड बुक हो गई! 🎉',
-                              subtitle: '${b.driverName} · ${r.originName} → ${r.destName}',
-                              amount: b.totalAmount,
-                              primaryOtpLabel: 'स्टार्ट OTP',
-                              primaryOtp: b.startOtp,
-                              bookingId: b.id,
-                              otherName: b.driverName,
-                              otherPhone: b.driverPhone,
-                            );
-                          } catch (e) {
-                            _toast(e.toString().replaceFirst('Exception: ', ''), isError: true);
-                          }
-                        },
-                        child: const Text('बुक'),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF7A00),
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => OfferRideScreen(api: widget.api)));
-              },
-              icon: const Icon(Icons.add_circle_outline_rounded),
-              label: const Text('खुद की राइड पोस्ट करें (Offer Ride)', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _showConfirmationSheet({

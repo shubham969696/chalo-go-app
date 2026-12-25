@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/ride_popups.dart';
 import 'bookings_screen.dart';
 import 'home_screen.dart';
+import 'notifications_screen.dart';
 import 'profile_screen.dart';
 import 'wallet_screen.dart';
 
@@ -34,7 +35,15 @@ class _MainShellState extends State<MainShell> {
         title: item.title,
         body: item.body,
         onOpenBookings: () {
-          if (mounted) setState(() => _index = 1);
+          if (!mounted) return;
+          if (item.type == 'open_ride_request') {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => NotificationsScreen(api: widget.api)),
+            );
+          } else {
+            setState(() => _index = 1);
+          }
         },
       );
     };

@@ -1212,6 +1212,40 @@ class ApiService extends ChangeNotifier {
     return (res['document'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
+  // ---------- OPEN PASSENGER RIDE REQUESTS (Broadcast to ALL users) ----------
+  Future<Map<String, dynamic>> createRideRequest({
+    required SelectedPlace pickup,
+    required SelectedPlace drop,
+    required String vehicleType,
+    int seats = 1,
+    double? distanceKm,
+    String paymentMethod = 'cash',
+  }) async {
+    final data = await _post('/api/ride-requests', {
+      'pickupName': pickup.name,
+      'pickupLat': pickup.lat,
+      'pickupLng': pickup.lng,
+      'dropName': drop.name,
+      'dropLat': drop.lat,
+      'dropLng': drop.lng,
+      'vehicleType': vehicleType,
+      'seats': seats,
+      if (distanceKm != null) 'distanceKm': distanceKm,
+      'paymentMethod': paymentMethod,
+    });
+    return (data['request'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<Map<String, dynamic>> fetchRideRequestById(String requestId) async {
+    final data = await _get('/api/ride-requests/$requestId');
+    return (data['request'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<RideBookingModel> acceptRideRequest(String requestId) async {
+    final data = await _post('/api/ride-requests/$requestId/accept', {});
+    return RideBookingModel.fromJson((data['booking'] as Map).cast<String, dynamic>());
+  }
+
   // ---------- HOME BANNERS (Admin Managed) ----------
   Future<List<Map<String, dynamic>>> fetchHomeBanners() async {
     try {

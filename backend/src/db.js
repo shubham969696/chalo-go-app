@@ -385,6 +385,31 @@ function createDatabase(dbPath = config.dbPath) {
       PRIMARY KEY (notification_id, user_id)
     );
 
+    -- 16. Open Passenger Ride Requests (broadcast to ALL users so ANYONE can accept & drop!)
+    CREATE TABLE IF NOT EXISTS ride_requests (
+      id TEXT PRIMARY KEY,
+      rider_id TEXT NOT NULL REFERENCES users(id),
+      pickup_name TEXT NOT NULL,
+      pickup_lat REAL NOT NULL,
+      pickup_lng REAL NOT NULL,
+      drop_name TEXT NOT NULL,
+      drop_lat REAL NOT NULL,
+      drop_lng REAL NOT NULL,
+      vehicle_type TEXT NOT NULL DEFAULT 'car',
+      seats INTEGER NOT NULL DEFAULT 1,
+      distance_km REAL NOT NULL,
+      total_amount REAL NOT NULL,
+      fare_breakdown_json TEXT NOT NULL,
+      payment_method TEXT NOT NULL DEFAULT 'cash',
+      status TEXT NOT NULL DEFAULT 'open', -- open | accepted | cancelled
+      accepted_by TEXT REFERENCES users(id),
+      created_ride_id TEXT,
+      created_booking_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ride_requests_status ON ride_requests(status, created_at);
+
     CREATE TABLE IF NOT EXISTS device_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

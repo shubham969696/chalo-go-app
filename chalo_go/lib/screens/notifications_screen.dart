@@ -93,6 +93,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _onTapNotification(AppNotificationItem n) async {
+    // Open passenger ride request broadcast — ANY user can accept & drop!
+    final reqId = n.data?['rideRequestId']?.toString();
+    if (n.type == 'open_ride_request' && reqId != null && reqId.isNotEmpty) {
+      await _openRideRequestAcceptSheet(reqId, n.data ?? {});
+      return;
+    }
     final rideId = n.data?['rideId']?.toString();
     if (rideId != null && rideId.isNotEmpty) {
       await _openRideDetails(rideId, fallbackData: n.data);
@@ -105,6 +111,163 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)),
       );
     }
+  }
+
+  Future<void> _openRideRequestAcceptSheet(String requestId, Map<String, dynamic> fallback) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFF006BD6))),
+    );
+    Map<String, dynamic>? reqData;
+    String? err;
+    try {
+      reqData = await widget.api.fetchRideRequestById(requestId);
+    } catch (e) {
+      err = e.toString().replaceFirst('Exception: ', '');
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+
+    final info = reqData ?? fallback;
+    if (info.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err ?? 'यह राइड अनुरोध उपलब्ध नहीं है।'), backgroundColor: AppTheme.danger),
+      );
+      return;
+    }
+    final isOwn = info['riderId']?.toString() == widget.api.user?.id;
+    final status = info['status']?.toString() ?? 'open';
+    final riderName = info['riderName']?.toString() ?? 'ChaloGo यात्री';
+    final pickupName = info['pickupName']?.toString() ?? '—';
+    final dropName = info['dropName']?.toString() ?? '—';
+    final vehicleType = (info['vehicleType']?.toString() ?? 'car').toUpperCase();
+    final amount = (info['totalAmount'] as num?)?.toDouble() ?? 0;
+
+    bool accepting = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFE6F4FF), Color(0xFFFFFFFF), Color(0xFFFFF5E8)],
+            ),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(4)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFF0052CC), Color(0xFF0099FF)]),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(Icons.hail_rounded, color: Colors.white, size: 26),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('$riderName को राइड चाहिए', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
+                        Text('वाहन: $vehicleType · किराया: ₹${amount.round()}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF0052CC))),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              LiquidGlassCard(
+                radius: 18,
+                opacity: 0.9,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.trip_origin_rounded, size: 17, color: Color(0xFF0052CC)),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(pickupName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                      ],
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 8),
+                      child: SizedBox(height: 14, child: VerticalDivider(color: Color(0xFF0052CC), thickness: 1.5)),
+                    ),
+                    Row(
+                      children: [
+                        const Icon(Icons.location_on_rounded, size: 17, color: Color(0xFFE53935)),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(dropName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (status != 'open')
+                const Text(
+                  'यह राइड पहले ही स्वीकार या रद्द की जा चुकी है।',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
+                )
+              else if (isOwn)
+                const Text(
+                  'यह आपकी अपनी राइड बुकिंग है — सभी साथियों को सूचना भेज दी गई है!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF0052CC)),
+                )
+              else
+                FigmaPrimaryButton(
+                  label: 'स्वीकार करें — मैं छोड़ सकता हूँ! (₹${amount.round()})',
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                  loading: accepting,
+                  onPressed: () async {
+                    setSheetState(() => accepting = true);
+                    try {
+                      await widget.api.acceptRideRequest(requestId);
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      await NotificationService.playBookingHornAlert(
+                        title: 'राइड स्वीकार हो गई! 🎉',
+                        body: '$riderName ($pickupName → $dropName) को अब आप छोड़ेंगे।',
+                      );
+                      if (!mounted) return;
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)));
+                    } catch (e) {
+                      setSheetState(() => accepting = false);
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: AppTheme.danger),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openRideDetails(String rideId, {Map<String, dynamic>? fallbackData}) async {
@@ -311,7 +474,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 itemBuilder: (_, i) {
                                   final n = _items[i];
                                   final color = _colorFor(n.type);
-                                  final hasRide = (n.data?['rideId']?.toString() ?? '').isNotEmpty;
+                                  final hasRide = (n.data?['rideId']?.toString() ?? '').isNotEmpty ||
+                                      n.type == 'open_ride_request';
                                   final imageUrl = n.data?['imageUrl']?.toString().trim() ?? '';
                                   return Dismissible(
                                     key: ValueKey('notif-${n.id}'),

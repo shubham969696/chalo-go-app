@@ -374,6 +374,9 @@ async function renderOverview(el) {
   const m = data.metrics;
   updateBadges(m);
   el.innerHTML = `
+    <div class="card" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;">
+      <b>⚠️ स्टोरेज सूचना:</b> अभी Render Free Plan का अस्थायी स्टोरेज (<code>/tmp/chalo_go.sqlite</code>) चल रहा है। हर नए deploy या restart पर पुराना डेटा रीसेट हो जाता है। स्थायी (Permanent) डेटा सेव रखने के लिए <b>Supabase / Turso</b> या <b>Render Starter Disk</b> जोड़ें।
+    </div>
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">कुल यूज़र्स</div><div class="kpi-val">${m.totalUsers}</div><div class="kpi-sub">${m.verifiedDrivers} सत्यापित ड्राइवर</div></div>
       <div class="kpi"><div class="kpi-label">सक्रिय राइड्स</div><div class="kpi-val">${m.activeRides}</div><div class="kpi-sub">कुल ${m.totalRides} पोस्ट</div></div>
@@ -596,14 +599,24 @@ async function resolveDispute(id) {
   } catch (e) { toast(e.message, true); }
 }
 
-function renderBroadcast(el) {
-  el.innerHTML = `<div class="card" style="max-width:620px;">
+async function renderBroadcast(el) {
+  const hist = await api('/api/admin/broadcasts').catch(() => ({ broadcasts: [] }));
+  const items = hist.broadcasts || [];
+  el.innerHTML = `<div class="card" style="max-width:660px;">
     <div class="card-head"><h2>सभी ChaloGo यूज़र्स को लाइव नोटिफिकेशन भेजें</h2></div>
     <form id="bcForm">
       <div class="field"><label>शीर्षक (Title)</label><input id="bcTitle" required placeholder="जैसे: ChaloGo खास ऑफर 🎉" /></div>
-      <div class="field"><label>संदेश (Message)</label><textarea id="bcBody" rows="4" required placeholder="जैसे: आज राइड बुक करने पर सुरक्षित व कम किराये का लाभ उठाएँ!"></textarea></div>
+      <div class="field"><label>संदेश (Message)</label><textarea id="bcBody" rows="3" required placeholder="जैसे: आज राइड बुक करने पर सुरक्षित व कम किराये का लाभ उठाएँ!"></textarea></div>
       <button class="btn-primary" type="submit">📢 सभी फ़ोन पर सूचना भेजें</button>
     </form>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>भेजी गई सभी सूचनाएँ (${items.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>प्रकार</th><th>शीर्षक</th><th>संदेश</th><th>समय</th></tr></thead>
+      <tbody>${items.length ? items.map(n => `<tr><td>${pill(n.type)}</td><td><b>${esc(n.title)}</b></td><td>${esc(n.body)}</td><td>${fmtDate(n.created_at)}</td></tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:#64748b">अभी कोई सूचना नहीं भेजी गई है</td></tr>'}</tbody>
+    </table></div>
+    <p style="font-size:11.5px;color:#64748b;margin-top:10px;">नोट: अभी ऐप खुला होने पर हर 5 सेकंड में तुरंत साउंड नोटिफिकेशन बजता है। बंद ऐप (background push) के लिए FCM जोड़ना होगा।</p>
   </div>`;
   document.getElementById('bcForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -613,7 +626,7 @@ function renderBroadcast(el) {
         body: JSON.stringify({ title: document.getElementById('bcTitle').value.trim(), body: document.getElementById('bcBody').value.trim() }),
       });
       toast('सभी यूज़र्स को नोटिफिकेशन भेज दिया गया! 📢');
-      e.target.reset();
+      renderBroadcast(el);
     } catch (ex) { toast(ex.message, true); }
   });
 }

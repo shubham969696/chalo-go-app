@@ -412,6 +412,18 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, id, status: nextStatus } };
   }
 
+  // GET /api/admin/broadcasts — Show all sent broadcasts & notifications for admin verification
+  if (method === 'GET' && pathname === '/api/admin/broadcasts') {
+    requireAdmin(db, req);
+    const items = db.prepare(`
+      SELECT id, type, title, body, created_at
+      FROM notifications
+      WHERE user_id = '*'
+      ORDER BY created_at DESC LIMIT 50
+    `).all();
+    return { status: 200, payload: { ok: true, broadcasts: items } };
+  }
+
   // POST /api/admin/broadcast — Send instant notification to ALL ChaloGo users
   if (method === 'POST' && pathname === '/api/admin/broadcast') {
     const admin = requireAdmin(db, req);

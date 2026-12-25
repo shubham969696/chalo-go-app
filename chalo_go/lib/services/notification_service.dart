@@ -94,7 +94,7 @@ class NotificationService {
   static void _startPolling(ApiService api) {
     _pollTimer?.cancel();
     if (api.demoMode || api.token == null) return;
-    _pollTimer = Timer.periodic(const Duration(seconds: 9), (_) => checkNow(api));
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => checkNow(api));
     checkNow(api);
   }
 
@@ -136,6 +136,10 @@ class NotificationService {
             },
           )
           .timeout(const Duration(seconds: 7));
+      if (res.statusCode == 401) {
+        await api.handleSessionExpired();
+        return [];
+      }
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         unreadCount.value = (data['unreadCount'] as num?)?.toInt() ?? 0;
@@ -172,14 +176,16 @@ class NotificationService {
     final items = await fetchAll(api);
     if (items.isEmpty) return;
 
-    final isFirstRun = _seenIds.isEmpty;
+    final now = DateTime.now().toUtc();
     bool changed = false;
     int alerted = 0;
     for (final item in items) {
       if (_seenIds.add(item.id)) {
         changed = true;
-        // Ring immediately for every newly arrived unread notification!
-        if (!isFirstRun && !item.isRead && alerted < 2) {
+        // Ring immediately for ANY newly seen unread alert (even on first run if created recently!)
+        final createdAt = DateTime.tryParse(item.createdAt)?.toUtc();
+        final isRecent = createdAt == null || now.difference(createdAt).inMinutes.abs() <= 20;
+        if (!item.isRead && isRecent && alerted < 3) {
           alerted++;
           await showSoundAlert(
             id: item.id.hashCode & 0x7FFFFFFF,

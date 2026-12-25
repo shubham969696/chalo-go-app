@@ -109,8 +109,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return Icons.chat_bubble_rounded;
       case 'ride_request':
         return Icons.notifications_active_rounded;
-      default:
+      case 'announcement':
         return Icons.campaign_rounded;
+      case 'kyc_update':
+        return Icons.verified_user_rounded;
+      case 'dispute_update':
+        return Icons.support_agent_rounded;
+      default:
+        return Icons.notifications_rounded;
     }
   }
 

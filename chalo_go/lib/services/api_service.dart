@@ -134,11 +134,25 @@ class ApiService extends ChangeNotifier {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
+  /// Clears a dead session token (e.g. after server restart or admin block)
+  /// so users cleanly log back in instead of failing silently on 401.
+  Future<void> handleSessionExpired() async {
+    if (token == null && user == null) return;
+    token = null;
+    user = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    notifyListeners();
+  }
+
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final res = await http
         .post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
         .timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 401 && token != null && !path.startsWith('/api/auth/')) {
+      await handleSessionExpired();
+    }
     if (res.statusCode >= 400 || data['ok'] == false) {
       throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
     }
@@ -150,6 +164,9 @@ class ApiService extends ChangeNotifier {
         .put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
         .timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 401 && token != null) {
+      await handleSessionExpired();
+    }
     if (res.statusCode >= 400 || data['ok'] == false) {
       throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
     }
@@ -161,6 +178,9 @@ class ApiService extends ChangeNotifier {
         .get(Uri.parse('$baseUrl$path'), headers: _headers)
         .timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 401 && token != null) {
+      await handleSessionExpired();
+    }
     if (res.statusCode >= 400 || data['ok'] == false) {
       throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
     }

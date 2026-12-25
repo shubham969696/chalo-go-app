@@ -86,14 +86,55 @@ test('Admin Panel login, overview, user block, KYC review, dispute resolve, broa
   });
   assert.equal(dOk.payload.status, 'resolved');
 
-  // Broadcast announcement
+  // Broadcast announcement with banner image
   const bc = await callApi(db, {
     method: 'POST',
     urlPath: '/api/admin/broadcast',
     token: adminToken,
-    body: { title: 'नमस्ते!', body: 'नया अपडेट लाइव है।' },
+    body: {
+      title: 'नमस्ते!',
+      body: 'नया अपडेट लाइव है।',
+      imageUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    },
   });
   assert.equal(bc.status, 201);
+  const notifs = await callApi(db, { method: 'GET', urlPath: '/api/notifications', token: userToken });
+  const bcNotif = notifs.payload.notifications.find((n) => n.title === 'नमस्ते!');
+  assert.ok(bcNotif);
+  assert.equal(bcNotif.data.imageUrl, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+
+  // Home Banners CRUD + public feed
+  const bAdd = await callApi(db, {
+    method: 'POST',
+    urlPath: '/api/admin/banners',
+    token: adminToken,
+    body: {
+      title: 'होली ऑफर',
+      subtitle: '20% छूट',
+      imageUrl: 'https://example.com/banner.jpg',
+      actionType: 'bike_ride',
+      sortOrder: 1,
+    },
+  });
+  assert.equal(bAdd.status, 201);
+  const bannerId = bAdd.payload.banner.id;
+  const pubBanners = await callApi(db, { method: 'GET', urlPath: '/api/home/banners' });
+  assert.equal(pubBanners.status, 200);
+  assert.equal(pubBanners.payload.banners.length, 1);
+  assert.equal(pubBanners.payload.banners[0].actionType, 'bike_ride');
+  await callApi(db, { method: 'POST', urlPath: `/api/admin/banners/${bannerId}/toggle`, token: adminToken, body: { isActive: false } });
+  const pubAfterToggle = await callApi(db, { method: 'GET', urlPath: '/api/home/banners' });
+  assert.equal(pubAfterToggle.payload.banners.length, 0);
+  await callApi(db, { method: 'DELETE', urlPath: `/api/admin/banners/${bannerId}`, token: adminToken });
+
+  // DigiLocker status honest check when unconfigured
+  const dlStatus = await callApi(db, { method: 'GET', urlPath: '/api/kyc/digilocker/status', token: userToken });
+  assert.equal(dlStatus.status, 200);
+  assert.equal(dlStatus.payload.configured, false);
+  await assert.rejects(
+    () => callApi(db, { method: 'POST', urlPath: '/api/kyc/digilocker/authorize', token: userToken }),
+    (e) => e.status === 503
+  );
 
   // Update live fare rule & confirm /api/fares/quote reflects it immediately
   const setRes = await callApi(db, {

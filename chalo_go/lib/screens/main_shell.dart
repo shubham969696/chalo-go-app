@@ -44,7 +44,11 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
     final screens = [
-      HomeScreen(api: widget.api, onOpenBookings: () => setState(() => _index = 1)),
+      HomeScreen(
+        api: widget.api,
+        onOpenBookings: () => setState(() => _index = 1),
+        onOpenPayments: () => setState(() => _index = 2),
+      ),
       BookingsScreen(api: widget.api),
       WalletScreen(api: widget.api),
       ProfileScreen(api: widget.api),

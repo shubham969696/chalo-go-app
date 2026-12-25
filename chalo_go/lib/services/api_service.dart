@@ -1139,6 +1139,31 @@ class ApiService extends ChangeNotifier {
     return (res['document'] as Map?)?.cast<String, dynamic>() ?? {};
   }
 
+  // ---------- HOME BANNERS (Admin Managed) ----------
+  Future<List<Map<String, dynamic>>> fetchHomeBanners() async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/home/banners'))
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return ((data['banners'] as List?) ?? [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  // ---------- DIGILOCKER OFFICIAL OAUTH2 KYC ----------
+  Future<Map<String, dynamic>> fetchDigiLockerStatus() async {
+    return _get('/api/kyc/digilocker/status');
+  }
+
+  Future<Map<String, dynamic>> startDigiLockerAuth() async {
+    return _post('/api/kyc/digilocker/authorize', {});
+  }
+
   // ---------- LIVE LOCATION TRACKING ----------
   Future<void> updateLiveLocation({
     required String bookingType,

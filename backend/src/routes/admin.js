@@ -66,6 +66,18 @@ function ensureRootAdminSession(db, email, deviceInfo = 'admin-web') {
 }
 
 async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
+  // GET /api/home/banners — Public endpoint used by ChaloGo app Home Page
+  if (method === 'GET' && pathname === '/api/home/banners') {
+    const banners = db.prepare(`
+      SELECT id, title, subtitle, image_url AS imageUrl, action_type AS actionType, sort_order AS sortOrder
+      FROM home_banners
+      WHERE is_active = 1
+      ORDER BY sort_order ASC, created_at DESC
+      LIMIT 12
+    `).all();
+    return { status: 200, payload: { ok: true, banners } };
+  }
+
   // POST /api/admin/login — Authenticate via ADMIN_EMAIL + ADMIN_PASSWORD env vars OR is_admin=1 user
   if (method === 'POST' && pathname === '/api/admin/login') {
     const email = String(body.email || '').trim().toLowerCase();
@@ -412,23 +424,28 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, id, status: nextStatus } };
   }
 
-  // GET /api/admin/broadcasts — Show all sent broadcasts & notifications for admin verification
+  // GET /api/admin/broadcasts — Show all sent broadcasts & notifications (with banner imageUrl!)
   if (method === 'GET' && pathname === '/api/admin/broadcasts') {
     requireAdmin(db, req);
     const items = db.prepare(`
-      SELECT id, type, title, body, created_at
+      SELECT id, type, title, body, data_json, created_at
       FROM notifications
       WHERE user_id = '*'
       ORDER BY created_at DESC LIMIT 50
-    `).all();
+    `).all().map((r) => {
+      let data = null;
+      try { data = r.data_json ? JSON.parse(r.data_json) : null; } catch (_) {}
+      return { id: r.id, type: r.type, title: r.title, body: r.body, imageUrl: data?.imageUrl || null, created_at: r.created_at };
+    });
     return { status: 200, payload: { ok: true, broadcasts: items } };
   }
 
-  // POST /api/admin/broadcast — Send instant notification to ALL ChaloGo users
+  // POST /api/admin/broadcast — Send instant notification (+ optional banner image!) to ALL ChaloGo users
   if (method === 'POST' && pathname === '/api/admin/broadcast') {
     const admin = requireAdmin(db, req);
     const title = String(body.title || '').trim().slice(0, 120);
     const message = String(body.body || '').trim().slice(0, 400);
+    const imageUrl = body.imageUrl ? String(body.imageUrl).trim() : null;
     if (!title || !message) {
       throw new HttpError(400, 'कृपया सूचना का शीर्षक और संदेश दोनों लिखें।', 'missing_fields');
     }
@@ -437,10 +454,63 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
       type: 'announcement',
       title,
       body: message,
-      data: { fromAdmin: true },
+      data: { fromAdmin: true, ...(imageUrl ? { imageUrl } : {}) },
     });
-    writeAudit(db, { actorId: admin.id, action: 'admin.broadcast', entityType: 'notification', entityId: notif.id, newValue: { title, body: message } });
+    writeAudit(db, { actorId: admin.id, action: 'admin.broadcast', entityType: 'notification', entityId: notif.id, newValue: { title, body: message, hasImage: Boolean(imageUrl) } });
     return { status: 201, payload: { ok: true, notification: notif } };
+  }
+
+  // GET /api/admin/banners — List all Home Page banners
+  if (method === 'GET' && pathname === '/api/admin/banners') {
+    requireAdmin(db, req);
+    const banners = db.prepare('SELECT * FROM home_banners ORDER BY sort_order ASC, created_at DESC').all();
+    return { status: 200, payload: { ok: true, banners } };
+  }
+
+  // POST /api/admin/banners — Create a new Admin-managed Home Page banner
+  if (method === 'POST' && pathname === '/api/admin/banners') {
+    const admin = requireAdmin(db, req);
+    const imageUrl = String(body.imageUrl || '').trim();
+    const title = String(body.title || '').trim().slice(0, 120);
+    const subtitle = String(body.subtitle || '').trim().slice(0, 200);
+    const actionType = ['book_ride', 'bike_ride', 'parcel', 'offer_ride', 'bookings', 'payments', 'none'].includes(body.actionType)
+      ? body.actionType
+      : 'book_ride';
+    const sortOrder = Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0;
+
+    if (!imageUrl) {
+      throw new HttpError(400, 'कृपया बैनर फ़ोटो अपलोड करें या Image URL डालें।', 'missing_image');
+    }
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO home_banners (id, title, subtitle, image_url, action_type, sort_order, is_active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    `).run(id, title || null, subtitle || null, imageUrl, actionType, sortOrder, now);
+    writeAudit(db, { actorId: admin.id, action: 'banner.created', entityType: 'home_banner', entityId: id, newValue: { title, actionType } });
+    return { status: 201, payload: { ok: true, banner: { id, title, subtitle, imageUrl, actionType, sortOrder, isActive: true, createdAt: now } } };
+  }
+
+  // POST /api/admin/banners/:id/toggle — Enable/disable a banner
+  const bannerToggleMatch = pathname.match(/^\/api\/admin\/banners\/([^/]+)\/toggle$/);
+  if (method === 'POST' && bannerToggleMatch) {
+    requireAdmin(db, req);
+    const id = bannerToggleMatch[1];
+    const row = db.prepare('SELECT is_active FROM home_banners WHERE id = ?').get(id);
+    if (!row) throw new HttpError(404, 'बैनर नहीं मिला।', 'banner_not_found');
+    const next = row.is_active ? 0 : 1;
+    db.prepare('UPDATE home_banners SET is_active = ? WHERE id = ?').run(next, id);
+    return { status: 200, payload: { ok: true, id, isActive: Boolean(next) } };
+  }
+
+  // DELETE /api/admin/banners/:id — Delete a Home Page banner
+  const bannerDeleteMatch = pathname.match(/^\/api\/admin\/banners\/([^/]+)$/);
+  if (method === 'DELETE' && bannerDeleteMatch) {
+    const admin = requireAdmin(db, req);
+    const id = bannerDeleteMatch[1];
+    db.prepare('DELETE FROM home_banners WHERE id = ?').run(id);
+    writeAudit(db, { actorId: admin.id, action: 'banner.deleted', entityType: 'home_banner', entityId: id });
+    return { status: 200, payload: { ok: true, deleted: id } };
   }
 
   // GET /api/admin/settings — Live Fare Rules & Service Status

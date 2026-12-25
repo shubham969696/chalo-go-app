@@ -127,6 +127,13 @@ module.exports = {
     objectPath: process.env.SUPABASE_DB_OBJECT || 'chalo_go.sqlite',
   },
 
+  // Official DigiLocker Partner OAuth2 Credentials (https://partners.digitallocker.gov.in/)
+  digilocker: {
+    clientId: process.env.DIGILOCKER_CLIENT_ID || '',
+    clientSecret: process.env.DIGILOCKER_CLIENT_SECRET || '',
+    redirectUri: process.env.DIGILOCKER_REDIRECT_URI || '',
+  },
+
   // Prohibited parcel items (PDF Section 6 & 13)
   prohibitedItems: [
     'weapons_explosives',

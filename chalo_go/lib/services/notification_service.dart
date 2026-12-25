@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -98,15 +99,52 @@ class NotificationService {
     checkNow(api);
   }
 
+  /// Writes an image (base64 data URI or http/https URL) to a temp file for Android BigPicture notifications.
+  static Future<String?> _prepareNotifImageFile(String? imageUrl, int id) async {
+    if (imageUrl == null || imageUrl.trim().isEmpty) return null;
+    try {
+      List<int>? bytes;
+      final trimmed = imageUrl.trim();
+      if (trimmed.startsWith('data:image')) {
+        final parts = trimmed.split(',');
+        if (parts.length >= 2) {
+          bytes = base64Decode(parts.last);
+        }
+      } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        final res = await http.get(Uri.parse(trimmed)).timeout(const Duration(seconds: 6));
+        if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+          bytes = res.bodyBytes;
+        }
+      }
+      if (bytes == null || bytes.isEmpty) return null;
+      final file = File('${Directory.systemTemp.path}/chalogo_notif_$id.jpg');
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Plays a crisp ringing heads-up notification immediately on the device.
+  /// Supports optional banner/photo via Android BigPictureStyleInformation.
   static Future<void> showSoundAlert({
     required int id,
     required String title,
     required String body,
+    String? imageUrl,
   }) async {
     if (!_initialized) return;
     try {
-      const details = NotificationDetails(
+      final imagePath = await _prepareNotifImageFile(imageUrl, id);
+      final StyleInformation styleInfo = imagePath != null
+          ? BigPictureStyleInformation(
+              FilePathAndroidBitmap(imagePath),
+              contentTitle: title,
+              summaryText: body,
+            )
+          : BigTextStyleInformation(body, contentTitle: title);
+
+      final details = NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           'Chalo Go Ride & Chat Alerts',
@@ -117,7 +155,8 @@ class NotificationService {
           enableVibration: true,
           ticker: 'Chalo Go',
           icon: '@drawable/ic_stat_chalogo',
-          color: Color(0xFF006BD6),
+          color: const Color(0xFF006BD6),
+          styleInformation: styleInfo,
         ),
       );
       await _plugin.show(id: id, title: title, body: body, notificationDetails: details);
@@ -191,6 +230,7 @@ class NotificationService {
             id: item.id.hashCode & 0x7FFFFFFF,
             title: item.title,
             body: item.body,
+            imageUrl: item.data?['imageUrl']?.toString(),
           );
         }
       }

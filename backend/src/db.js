@@ -436,6 +436,18 @@ function createDatabase(dbPath = config.dbPath) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_call_ice_call ON call_ice_candidates(call_id, seq);
+
+    -- 19. Admin-managed Home Page Promotional Banners
+    CREATE TABLE IF NOT EXISTS home_banners (
+      id TEXT PRIMARY KEY,
+      title TEXT,
+      subtitle TEXT,
+      image_url TEXT NOT NULL,
+      action_type TEXT NOT NULL DEFAULT 'book_ride',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe additive column migrations for existing users table

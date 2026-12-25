@@ -23,12 +23,14 @@ class RideBookingScreen extends StatefulWidget {
   final ApiService api;
   final SelectedPlace? initialPickup;
   final SelectedPlace? initialDrop;
+  final int initialTab;
 
   const RideBookingScreen({
     super.key,
     required this.api,
     this.initialPickup,
     this.initialDrop,
+    this.initialTab = 0,
   });
 
   @override
@@ -86,6 +88,10 @@ class _RideBookingScreenState extends State<RideBookingScreen> {
     super.initState();
     _pickup = widget.initialPickup;
     _drop = widget.initialDrop;
+    _serviceTab = widget.initialTab.clamp(0, 2);
+    if (_serviceTab == 1) {
+      _selectedCategoryId = 'bike';
+    }
     _walletBalance = widget.api.user?.walletBalance ?? 0;
     _loadWalletBalance();
     if (_pickup == null) {
@@ -921,10 +927,10 @@ class _RideBookingScreenState extends State<RideBookingScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-                subdomains: const ['a', 'b', 'c', 'd'],
+                urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
                 userAgentPackageName: 'com.chalogo.app',
-                retinaMode: RetinaMode.isHighDensity(context),
+                fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                maxNativeZoom: 18,
               ),
               if (_routePoints.length >= 2)
                 PolylineLayer(

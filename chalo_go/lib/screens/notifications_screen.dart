@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -98,6 +99,77 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
+  Future<void> _openImagePreview(String imageUrl, String title) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black87,
+        insetPadding: const EdgeInsets.all(14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildNotificationImage(imageUrl, fit: BoxFit.contain),
+                    if (title.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+                        child: Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 8,
+              top: 8,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                style: IconButton.styleFrom(backgroundColor: Colors.black54),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationImage(String imageUrl, {double? height, BoxFit fit = BoxFit.cover}) {
+    if (imageUrl.startsWith('data:image')) {
+      try {
+        final b64 = imageUrl.split(',').last;
+        return Image.memory(
+          base64Decode(b64),
+          width: double.infinity,
+          height: height,
+          fit: fit,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        );
+      } catch (_) {
+        return const SizedBox.shrink();
+      }
+    }
+    if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+      return Image.network(
+        imageUrl,
+        width: double.infinity,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
   IconData _iconFor(String type) {
     switch (type) {
       case 'new_ride':
@@ -192,65 +264,84 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   final n = _items[i];
                                   final color = _colorFor(n.type);
                                   final hasRide = (n.data?['rideId']?.toString() ?? '').isNotEmpty;
+                                  final imageUrl = n.data?['imageUrl']?.toString().trim() ?? '';
                                   return LiquidGlassCard(
                                     padding: const EdgeInsets.all(14),
                                     opacity: n.isRead ? 0.60 : 0.88,
                                     borderColor: n.isRead ? Colors.white.withValues(alpha: 0.7) : color.withValues(alpha: 0.45),
                                     onTap: () => _onTapNotification(n),
-                                    child: Row(
+                                    child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Container(
-                                          width: 42,
-                                          height: 42,
-                                          decoration: BoxDecoration(
-                                            color: color.withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(13),
-                                          ),
-                                          child: Icon(_iconFor(n.type), color: color, size: 21),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
+                                        Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              width: 42,
+                                              height: 42,
+                                              decoration: BoxDecoration(
+                                                color: color.withValues(alpha: 0.14),
+                                                borderRadius: BorderRadius.circular(13),
+                                              ),
+                                              child: Icon(_iconFor(n.type), color: color, size: 21),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
                                                 children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      n.title,
-                                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark),
-                                                    ),
-                                                  ),
-                                                  if (n.isBroadcast)
-                                                    Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                      decoration: BoxDecoration(
-                                                        color: const Color(0xFFFF9800).withValues(alpha: 0.18),
-                                                        borderRadius: BorderRadius.circular(8),
+                                                  Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Text(
+                                                          n.title,
+                                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                                                        ),
                                                       ),
-                                                      child: const Text('नई राइड', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF9A5800))),
+                                                      if (n.isBroadcast)
+                                                        Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                          decoration: BoxDecoration(
+                                                            color: const Color(0xFFFF9800).withValues(alpha: 0.18),
+                                                            borderRadius: BorderRadius.circular(8),
+                                                          ),
+                                                          child: Text(
+                                                            n.type == 'announcement' ? 'सूचना' : 'नई राइड',
+                                                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF9A5800)),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(n.body, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted, height: 1.35)),
+                                                  if (hasRide) ...[
+                                                    const SizedBox(height: 6),
+                                                    const Row(
+                                                      children: [
+                                                        Text(
+                                                          'डिटेल देखने के लिए टैप करें',
+                                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
+                                                        ),
+                                                        SizedBox(width: 4),
+                                                        Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF006BD6)),
+                                                      ],
                                                     ),
+                                                  ],
                                                 ],
                                               ),
-                                              const SizedBox(height: 3),
-                                              Text(n.body, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted, height: 1.35)),
-                                              if (hasRide) ...[
-                                                const SizedBox(height: 6),
-                                                const Row(
-                                                  children: [
-                                                    Text(
-                                                      'डिटेल देखने के लिए टैप करें',
-                                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
-                                                    ),
-                                                    SizedBox(width: 4),
-                                                    Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF006BD6)),
-                                                  ],
-                                                ),
-                                              ],
-                                            ],
-                                          ),
+                                            ),
+                                          ],
                                         ),
+                                        if (imageUrl.isNotEmpty) ...[
+                                          const SizedBox(height: 10),
+                                          GestureDetector(
+                                            onTap: () => _openImagePreview(imageUrl, n.title),
+                                            child: ClipRRect(
+                                              borderRadius: BorderRadius.circular(14),
+                                              child: _buildNotificationImage(imageUrl, height: 165),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   );

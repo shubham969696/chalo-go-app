@@ -199,6 +199,7 @@
     <button class="nav-item" data-tab="parcels">📦 पार्सल</button>
     <button class="nav-item" data-tab="payments">💰 भुगतान व पेआउट</button>
     <button class="nav-item" data-tab="disputes">🛡️ शिकायत केंद्र <span id="dispBadge" class="nav-badge" style="display:none">0</span></button>
+    <button class="nav-item" data-tab="banners">🖼️ होम बैनर</button>
     <button class="nav-item" data-tab="broadcast">📢 सभी को सूचना</button>
     <button class="nav-item" data-tab="settings">⚙️ किराया व सेटिंग्स</button>
     <div class="sb-foot">
@@ -248,7 +249,8 @@ const TAB_META = {
   parcels: ['पार्सल डिलीवरी', 'सभी पार्सल अनुरोध और डिलीवरी स्टेटस'],
   payments: ['भुगतान व पेआउट', 'ऑनलाइन भुगतान और निकासी खाता बही'],
   disputes: ['शिकायत केंद्र', 'मदद और सुरक्षा से आई सभी शिकायतें'],
-  broadcast: ['सभी को सूचना भेजें', 'एक क्लिक में हर ChaloGo फ़ोन पर नोटिफिकेशन भेजें'],
+  banners: ['होम पेज बैनर', 'ऐप के होम पेज का बैनर यहीं से बदलें — तुरंत लाइव अपडेट!'],
+  broadcast: ['सभी को सूचना भेजें', 'टेक्स्ट + बैनर फ़ोटो के साथ हर ChaloGo फ़ोन पर नोटिफिकेशन भेजें'],
   settings: ['किराया दरें व सेटिंग्स', 'ऐप में तुरंत लागू होने वाली लाइव कीमतें और कमीशन'],
 };
 
@@ -353,7 +355,8 @@ async function loadTab(tab) {
     if (tab === 'parcels') return await renderParcels(content);
     if (tab === 'payments') return await renderPayments(content);
     if (tab === 'disputes') return await renderDisputes(content);
-    if (tab === 'broadcast') return renderBroadcast(content);
+    if (tab === 'banners') return await renderBanners(content);
+    if (tab === 'broadcast') return await renderBroadcast(content);
     if (tab === 'settings') return await renderSettings(content);
   } catch (e) {
     content.innerHTML = `<div class="card" style="color:#dc2626;font-weight:700;">त्रुटि: ${esc(e.message)}</div>`;
@@ -458,7 +461,7 @@ async function toggleUser(id, status) {
 
 async function renderKyc(el, filter = '') {
   const data = await api('/api/admin/kyc' + (filter ? `?status=${filter}` : ''));
-  const labels = { identity:'आधार / ID', driving_license:'ड्राइविंग लाइसेंस', rc:'RC (रजिस्ट्रेशन)', insurance:'बीमा', vehicle_photo:'वाहन फ़ोटो' };
+  const labels = { face_selfie:'चेहरा सेल्फी (Face KYC)', identity:'आधार / ID', driving_license:'ड्राइविंग लाइसेंस', rc:'RC (रजिस्ट्रेशन)', insurance:'बीमा', vehicle_photo:'वाहन फ़ोटो' };
   el.innerHTML = `<div class="card">
     <div class="card-head">
       <h2>KYC व वाहन दस्तावेज़ (${data.documents.length})</h2>
@@ -609,33 +612,161 @@ async function resolveDispute(id) {
   } catch (e) { toast(e.message, true); }
 }
 
+// Resize any picked image to a crisp compact JPEG data URI in-browser (fast upload + tiny Supabase size!)
+function compressImageFile(file, maxW = 1100, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('फ़ोटो नहीं पढ़ी जा सकी'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('अमान्य फ़ोटो फ़ाइल'));
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width);
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function renderBanners(el) {
+  const data = await api('/api/admin/banners');
+  const list = data.banners || [];
+  let pickedImg = '';
+  el.innerHTML = `
+    <div class="card" style="max-width:700px;">
+      <div class="card-head"><h2>नया होम पेज बैनर जोड़ें</h2></div>
+      <form id="bnForm">
+        <div class="field"><label>बैनर फ़ोटो अपलोड करें (16:9 बेस्ट)</label><input id="bnFile" type="file" accept="image/*" /></div>
+        <div class="field"><label>या Image URL डालें</label><input id="bnUrl" placeholder="https://..." /></div>
+        <img id="bnPrev" style="display:none;width:100%;max-height:190px;object-fit:cover;border-radius:14px;margin-bottom:12px;border:1px solid #d5e2f2;" />
+        <div class="field"><label>शीर्षक (वैकल्पिक)</label><input id="bnTitle" placeholder="जैसे: त्योहार खास ऑफर!" /></div>
+        <div class="field"><label>उपशीर्षक (वैकल्पिक)</label><input id="bnSub" placeholder="जैसे: बाइक, कार और पार्सल एक ही ऐप में" /></div>
+        <div class="field"><label>बैनर पर क्लिक करने पर क्या खुले?</label>
+          <select id="bnAct">
+            <option value="book_ride">Book Ride (कार)</option>
+            <option value="bike_ride">Bike Ride</option>
+            <option value="parcel">Parcel Delivery</option>
+            <option value="offer_ride">Offer Ride</option>
+            <option value="bookings">My Bookings</option>
+            <option value="payments">Payments</option>
+            <option value="none">सिर्फ दिखाएँ</option>
+          </select>
+        </div>
+        <button class="btn-primary" type="submit">🖼️ होम बैनर लाइव करें</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>मौजूदा होम बैनर (${list.length})</h2></div>
+      ${list.length ? `<div class="kyc-grid">${list.map(b => `
+        <div class="kyc-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b>${esc(b.title || 'होम बैनर')}</b>
+            ${b.is_active ? '<span class="pill p-green">लाइव</span>' : '<span class="pill p-gray">बंद</span>'}
+          </div>
+          <img class="kyc-img" src="${esc(b.image_url)}" onclick="previewImg('${esc(b.title||'Banner')}', this.src)" />
+          <div style="font-size:11.5px;color:#5a6f86;margin-bottom:8px;">एक्शन: <b>${esc(b.action_type)}</b> ${b.subtitle ? '· ' + esc(b.subtitle) : ''}</div>
+          <button class="act act-blue" onclick="toggleBanner('${b.id}')">${b.is_active ? 'बंद करें' : 'चालू करें'}</button>
+          <button class="act act-red" onclick="deleteBanner('${b.id}')">हटाएँ</button>
+        </div>`).join('')}</div>` : '<p style="color:#64748b">अभी कोई कस्टम बैनर नहीं जोड़ा गया है — ऐप डिफ़ॉल्ट ChaloGo बैनर दिखाता है।</p>'}
+    </div>`;
+
+  document.getElementById('bnFile').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    pickedImg = await compressImageFile(f, 1100, 0.78);
+    const p = document.getElementById('bnPrev');
+    p.src = pickedImg; p.style.display = 'block';
+  });
+  document.getElementById('bnUrl').addEventListener('input', (e) => {
+    const v = e.target.value.trim();
+    if (v) { const p = document.getElementById('bnPrev'); p.src = v; p.style.display = 'block'; }
+  });
+  document.getElementById('bnForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const imageUrl = pickedImg || document.getElementById('bnUrl').value.trim();
+    if (!imageUrl) { toast('कृपया बैनर फ़ोटो चुनें या URL डालें', true); return; }
+    try {
+      await api('/api/admin/banners', {
+        method:'POST',
+        body: JSON.stringify({
+          imageUrl,
+          title: document.getElementById('bnTitle').value.trim(),
+          subtitle: document.getElementById('bnSub').value.trim(),
+          actionType: document.getElementById('bnAct').value,
+        }),
+      });
+      toast('नया होम बैनर ऐप पर लाइव हो गया! 🎉');
+      renderBanners(el);
+    } catch (ex) { toast(ex.message, true); }
+  });
+}
+
+async function toggleBanner(id) {
+  try { await api(`/api/admin/banners/${id}/toggle`, { method:'POST' }); toast('बैनर स्थिति अपडेट हुई'); renderBanners(document.getElementById('content')); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteBanner(id) {
+  if (!confirm('क्या आप इस बैनर को हटाना चाहते हैं?')) return;
+  try { await api(`/api/admin/banners/${id}`, { method:'DELETE' }); toast('बैनर हटा दिया गया'); renderBanners(document.getElementById('content')); }
+  catch (e) { toast(e.message, true); }
+}
+
 async function renderBroadcast(el) {
   const hist = await api('/api/admin/broadcasts').catch(() => ({ broadcasts: [] }));
   const items = hist.broadcasts || [];
+  let pickedImg = '';
   el.innerHTML = `<div class="card" style="max-width:660px;">
-    <div class="card-head"><h2>सभी ChaloGo यूज़र्स को लाइव नोटिफिकेशन भेजें</h2></div>
+    <div class="card-head"><h2>सभी ChaloGo यूज़र्स को लाइव नोटिफिकेशन (+ बैनर फ़ोटो) भेजें</h2></div>
     <form id="bcForm">
       <div class="field"><label>शीर्षक (Title)</label><input id="bcTitle" required placeholder="जैसे: ChaloGo खास ऑफर 🎉" /></div>
       <div class="field"><label>संदेश (Message)</label><textarea id="bcBody" rows="3" required placeholder="जैसे: आज राइड बुक करने पर सुरक्षित व कम किराये का लाभ उठाएँ!"></textarea></div>
+      <div class="field"><label>नोटिफिकेशन बैनर / फ़ोटो (वैकल्पिक — गैलरी से चुनें)</label><input id="bcFile" type="file" accept="image/*" /></div>
+      <div class="field"><label>या फ़ोटो URL डालें (वैकल्पिक)</label><input id="bcImgUrl" placeholder="https://..." /></div>
+      <img id="bcPrev" style="display:none;width:100%;max-height:170px;object-fit:cover;border-radius:14px;margin-bottom:12px;border:1px solid #d5e2f2;" />
       <button class="btn-primary" type="submit">📢 सभी फ़ोन पर सूचना भेजें</button>
     </form>
   </div>
   <div class="card">
     <div class="card-head"><h2>भेजी गई सभी सूचनाएँ (${items.length})</h2></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>प्रकार</th><th>शीर्षक</th><th>संदेश</th><th>समय</th></tr></thead>
-      <tbody>${items.length ? items.map(n => `<tr><td>${pill(n.type)}</td><td><b>${esc(n.title)}</b></td><td>${esc(n.body)}</td><td>${fmtDate(n.created_at)}</td></tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:#64748b">अभी कोई सूचना नहीं भेजी गई है</td></tr>'}</tbody>
+      <thead><tr><th>फ़ोटो</th><th>प्रकार</th><th>शीर्षक</th><th>संदेश</th><th>समय</th></tr></thead>
+      <tbody>${items.length ? items.map(n => `<tr>
+        <td>${n.imageUrl ? `<img src="${esc(n.imageUrl)}" style="width:60px;height:40px;object-fit:cover;border-radius:8px;cursor:pointer" onclick="previewImg('${esc(n.title)}', this.src)" />` : '—'}</td>
+        <td>${pill(n.type)}</td><td><b>${esc(n.title)}</b></td><td>${esc(n.body)}</td><td>${fmtDate(n.created_at)}</td>
+      </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b">अभी कोई सूचना नहीं भेजी गई है</td></tr>'}</tbody>
     </table></div>
-    <p style="font-size:11.5px;color:#64748b;margin-top:10px;">नोट: अभी ऐप खुला होने पर हर 5 सेकंड में तुरंत साउंड नोटिफिकेशन बजता है। बंद ऐप (background push) के लिए FCM जोड़ना होगा।</p>
+    <p style="font-size:11.5px;color:#64748b;margin-top:10px;">ऐप खुला होने पर हर 5 सेकंड में फ़ोटो + साउंड के साथ नोटिफिकेशन तुरंत दिखता और बजता है।</p>
   </div>`;
+  document.getElementById('bcFile').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    pickedImg = await compressImageFile(f, 960, 0.76);
+    const p = document.getElementById('bcPrev');
+    p.src = pickedImg; p.style.display = 'block';
+  });
+  document.getElementById('bcImgUrl').addEventListener('input', (e) => {
+    const v = e.target.value.trim();
+    if (v) { const p = document.getElementById('bcPrev'); p.src = v; p.style.display = 'block'; }
+  });
   document.getElementById('bcForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const imageUrl = pickedImg || document.getElementById('bcImgUrl').value.trim();
     try {
       await api('/api/admin/broadcast', {
         method:'POST',
-        body: JSON.stringify({ title: document.getElementById('bcTitle').value.trim(), body: document.getElementById('bcBody').value.trim() }),
+        body: JSON.stringify({
+          title: document.getElementById('bcTitle').value.trim(),
+          body: document.getElementById('bcBody').value.trim(),
+          ...(imageUrl ? { imageUrl } : {}),
+        }),
       });
-      toast('सभी यूज़र्स को नोटिफिकेशन भेज दिया गया! 📢');
+      toast('बैनर सूचना सभी यूज़र्स को भेज दी गई! 📢');
       renderBroadcast(el);
     } catch (ex) { toast(ex.message, true); }
   });

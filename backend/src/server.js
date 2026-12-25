@@ -18,6 +18,7 @@ const { handleNotificationRoutes } = require('./routes/notifications');
 const { handleChatRoutes } = require('./routes/chat');
 const { handleCallRoutes } = require('./routes/calls');
 const { handleAdminRoutes, applyStoredFareRules } = require('./routes/admin');
+const { handleKycRoutes } = require('./routes/kyc');
 const { getEmailOtpProvider } = require('./utils/mailer');
 const supabaseSync = require('./utils/supabase_sync');
 
@@ -81,6 +82,7 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
     (await handleNotificationRoutes(ctx)) ||
     (await handleChatRoutes(ctx)) ||
     (await handleCallRoutes(ctx)) ||
+    (await handleKycRoutes(ctx)) ||
     (await handleAdminRoutes(ctx));
 
   if (!result) {

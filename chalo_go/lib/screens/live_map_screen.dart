@@ -303,10 +303,10 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-                subdomains: const ['a', 'b', 'c', 'd'],
+                urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
                 userAgentPackageName: 'com.chalogo.app',
-                retinaMode: RetinaMode.isHighDensity(context),
+                fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                maxNativeZoom: 18,
               ),
               // Route polyline with crisp white halo + ChaloGo dark forest green core
               PolylineLayer(

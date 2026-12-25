@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/fare_breakdown_card.dart';
 import '../widgets/figma_widgets.dart';
 import '../widgets/place_search_field.dart';
+import '../widgets/ride_popups.dart';
 
 class OfferRideScreen extends StatefulWidget {
   final ApiService api;
@@ -73,13 +74,17 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         notes: _notesCtrl.text.trim(),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('आपकी राइड सफलतापूर्वक पोस्ट हो गई!'),
-          backgroundColor: AppTheme.primaryGreen,
-        ),
+      final dist = _roadInfo?.distanceKm ?? ApiService.estimateDistanceKm(_origin!, _dest!);
+      final est = ApiService.localEstimateRide(distanceKm: dist, vehicleType: _vehicleType);
+      await showRidePostedAnimatedDialog(
+        context,
+        vehicleType: _vehicleType,
+        originName: _origin!.name,
+        destName: _dest!.name,
+        seats: _seats,
+        fare: est.providerEarning,
       );
-      Navigator.pop(context);
+      if (mounted) Navigator.pop(context);
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {

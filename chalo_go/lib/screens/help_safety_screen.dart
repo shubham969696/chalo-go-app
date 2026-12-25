@@ -258,47 +258,39 @@ class _HelpSafetyScreenState extends State<HelpSafetyScreen> {
               const Text('आपकी सुरक्षित यात्रा के लिए 24×7 आपात सुरक्षा सेवाएँ।', style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
               const SizedBox(height: 14),
 
-              // Big SOS 112 Siren + Vibration + 10s Auto-Call Card
-              InkWell(
-                onTap: _triggerSosCountdown,
-                borderRadius: BorderRadius.circular(24),
-                child: Container(
-                  padding: const EdgeInsets.all(18),
+              // Clean Big SOS Button Only (keeps everything below untouched)
+              SizedBox(
+                width: double.infinity,
+                height: 68,
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(24),
-                    gradient: const LinearGradient(colors: [Color(0xFFC62828), Color(0xFFEF5350)]),
-                    boxShadow: [BoxShadow(color: const Color(0xFFC62828).withValues(alpha: 0.34), blurRadius: 18, offset: const Offset(0, 6))],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
-                        child: const Icon(Icons.sos_rounded, color: Colors.white, size: 32),
-                      ),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('आपातकालीन पुलिस / SOS', style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900)),
-                            SizedBox(height: 2),
-                            Text('दबाते ही सायरन + वाइब्रेशन और 10s में 112 पर ऑटो कॉल', style: TextStyle(color: Colors.white, fontSize: 11.8)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: _triggerSosCountdown,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFFC62828),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        child: const Text('SOS दबाएँ', style: TextStyle(fontWeight: FontWeight.w900)),
+                    gradient: const LinearGradient(colors: [Color(0xFFB71C1C), Color(0xFFEF5350)]),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFC62828).withValues(alpha: 0.36),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
                       ),
                     ],
+                  ),
+                  child: ElevatedButton.icon(
+                    onPressed: _triggerSosCountdown,
+                    icon: const Icon(Icons.sos_rounded, color: Colors.white, size: 34),
+                    label: const Text(
+                      'SOS',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2.2,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    ),
                   ),
                 ),
               ),

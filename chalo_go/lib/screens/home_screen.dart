@@ -10,6 +10,7 @@ import '../services/places_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 import '../widgets/place_search_field.dart';
+import '../widgets/ride_popups.dart';
 import 'deliver_parcel_screen.dart';
 import 'live_map_screen.dart';
 import 'notifications_screen.dart';
@@ -379,11 +380,17 @@ class _HomeScreenState extends State<HomeScreen> {
         acceptsParcel: _acceptsParcel,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('राइड पोस्ट हो गई! सभी यूज़र्स को नोटिफिकेशन भेज दिया गया। 🚗'),
-          backgroundColor: Color(0xFF006BD6),
-        ),
+      final fareEst = ApiService.localEstimateRide(
+        distanceKm: _roadInfo?.distanceKm ?? ApiService.estimateDistanceKm(_from!, _to!),
+        vehicleType: _vehicle,
+      );
+      await showRidePostedAnimatedDialog(
+        context,
+        vehicleType: _vehicle,
+        originName: _from!.name,
+        destName: _to!.name,
+        seats: _seats,
+        fare: fareEst.providerEarning,
       );
       NotificationService.checkNow(widget.api);
     } catch (e) {

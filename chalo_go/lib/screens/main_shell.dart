@@ -6,6 +6,7 @@ import '../services/call_service.dart';
 import '../services/notification_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ride_popups.dart';
 import 'bookings_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
@@ -26,6 +27,17 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    NotificationService.onIncomingRideRequest = (item) {
+      if (!mounted) return;
+      showIncomingRideRequestDialog(
+        context,
+        title: item.title,
+        body: item.body,
+        onOpenBookings: () {
+          if (mounted) setState(() => _index = 1);
+        },
+      );
+    };
     NotificationService.init(widget.api);
     CallService.startIncomingListener(() => context, widget.api);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -35,6 +47,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    NotificationService.onIncomingRideRequest = null;
     NotificationService.stop();
     CallService.stop();
     super.dispose();

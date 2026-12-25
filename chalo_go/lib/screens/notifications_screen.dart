@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
+import '../widgets/ride_popups.dart';
 import 'bookings_screen.dart';
 
 /// Notifications inbox showing broadcast new rides, booking updates & chat alerts.
@@ -464,26 +465,21 @@ class _RideNotificationDetailSheetState extends State<_RideNotificationDetailShe
       );
       if (!mounted) return;
       Navigator.pop(context);
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFFF3F8FF),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          title: const Text('बुकिंग अनुरोध भेजा गया! 🎉'),
-          content: Text(
-            'ड्राइवर: ${b.driverName}\nरूट: ${r.originName} → ${r.destName}\nकिराया: ₹${b.totalAmount.toStringAsFixed(0)}\nस्टार्ट OTP: ${b.startOtp ?? "—"}\n\nबुकिंग टैब में जाकर Cash / UPI / QR से भुगतान कर सकते हैं।',
-          ),
-          actions: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF006BD6), foregroundColor: Colors.white),
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)));
-              },
-              child: const Text('मेरी बुकिंग देखें'),
-            ),
-          ],
-        ),
+      await NotificationService.playBookingHornAlert(
+        title: 'राइड अनुरोध भेजा गया! 📯',
+        body: '${r.originName} → ${r.destName} · ₹${b.totalAmount.toStringAsFixed(0)}',
+      );
+      if (!mounted) return;
+      await showBookingRequestedDialog(
+        context,
+        driverName: b.driverName,
+        originName: r.originName,
+        destName: r.destName,
+        totalAmount: b.totalAmount,
+        startOtp: b.startOtp,
+        onViewBookings: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)));
+        },
       );
     } catch (e) {
       if (!mounted) return;

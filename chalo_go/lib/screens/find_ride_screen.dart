@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../services/places_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/fare_breakdown_card.dart';
 import '../widgets/figma_widgets.dart';
 import '../widgets/place_search_field.dart';
+import '../widgets/ride_popups.dart';
+import 'bookings_screen.dart';
 
 /// Find a ride (`01 / राइड बुकिंग`) & Ride results (`02 / राइड बुकिंग`)
 /// with real GPS auto-detect for `From`, Google-style autocomplete search for `From`/`To`,
@@ -132,20 +135,21 @@ class _FindRideScreenState extends State<FindRideScreen> {
     try {
       final booking = await widget.api.bookRide(match: m, pickup: _pickup!, drop: _drop!, seats: _seats);
       if (!mounted) return;
-      showDialog(
-        context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: AppTheme.surfaceBg,
-          title: Text(s.isHi ? 'बुकिंग अनुरोध भेजा गया!' : 'Booking Requested!'),
-          content: Text(
-            s.isHi
-                ? 'ड्राइवर: ${booking.driverName}\nकुल किराया: ₹${booking.totalAmount.toStringAsFixed(0)}\nस्टार्ट OTP: ${booking.startOtp ?? "—"}\n\nबुकिंग टैब से स्थिति देखें और भुगतान करें।'
-                : 'Driver: ${booking.driverName}\nTotal: ₹${booking.totalAmount.toStringAsFixed(0)}\nStart OTP: ${booking.startOtp ?? "—"}',
-          ),
-          actions: [
-            ElevatedButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
-          ],
-        ),
+      await NotificationService.playBookingHornAlert(
+        title: 'राइड अनुरोध भेजा गया! 📯',
+        body: '${_pickup!.name} → ${_drop!.name} · ₹${booking.totalAmount.toStringAsFixed(0)}',
+      );
+      if (!mounted) return;
+      await showBookingRequestedDialog(
+        context,
+        driverName: booking.driverName,
+        originName: _pickup!.name,
+        destName: _drop!.name,
+        totalAmount: booking.totalAmount,
+        startOtp: booking.startOtp,
+        onViewBookings: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => BookingsScreen(api: widget.api)));
+        },
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));

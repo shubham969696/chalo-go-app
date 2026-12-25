@@ -115,6 +115,22 @@ async function handleRideRoutes({ db, method, pathname, req, body, url }) {
   // POST /api/rides — Offer Ride (Driver posts journey)
   if (method === 'POST' && pathname === '/api/rides') {
     const user = requireAuth(db, req);
+
+    // Rule: A user cannot post a second ride until their active offered ride is completed or cancelled
+    const existingActive = db.prepare(`
+      SELECT id, origin_name, dest_name, status
+      FROM rides
+      WHERE driver_id = ? AND status IN ('open', 'full', 'in_progress')
+      LIMIT 1
+    `).get(user.id);
+    if (existingActive) {
+      throw new HttpError(
+        409,
+        `आपकी एक राइड (${existingActive.origin_name} → ${existingActive.dest_name}) पहले से सक्रिय है। नई राइड पोस्ट करने से पहले पुरानी राइड पूरी या रद्द करें।`,
+        'active_ride_exists'
+      );
+    }
+
     const originLat = Number(body.originLat);
     const originLng = Number(body.originLng);
     const destLat = Number(body.destLat);

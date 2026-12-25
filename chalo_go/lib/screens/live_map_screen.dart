@@ -57,18 +57,16 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
   List<LatLng> _routePoints = [];
   LatLng? _myPos;
   LatLng? _vehiclePos;
+  LatLng? _customerPos;
   double _vehicleHeading = 0;
   double _remainingKm = 0;
   int _etaMinutes = 0;
   bool _shareGps = false;
-  bool _simulating = false;
   bool _gpsReady = false;
-  int _simIndex = 0;
   String? _statusMsg;
 
   StreamSubscription<Position>? _gpsSub;
   Timer? _syncTimer;
-  Timer? _simTimer;
 
   @override
   void initState() {
@@ -83,7 +81,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
   void dispose() {
     _gpsSub?.cancel();
     _syncTimer?.cancel();
-    _simTimer?.cancel();
     super.dispose();
   }
 
@@ -110,10 +107,12 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
       });
     }
 
-    // 3. Start polling live backend if attached to a booking
+    // 3. Auto-start live GPS sharing & polling when attached to a booking
+    //    so BOTH Customer and Rider/Driver see each other's live position!
     if (widget.bookingType != null && widget.bookingId != null && !widget.api.demoMode) {
       _syncTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollLiveLocation());
       _pollLiveLocation();
+      _toggleShareGps(true);
     }
   }
 
@@ -138,11 +137,16 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         bookingId: widget.bookingId!,
       );
       final pLoc = data['providerLocation'] as Map?;
-      if (pLoc != null && mounted) {
-        final next = LatLng((pLoc['lat'] as num).toDouble(), (pLoc['lng'] as num).toDouble());
+      final cLoc = data['customerLocation'] as Map?;
+      if (mounted) {
         setState(() {
-          _vehiclePos = next;
-          _vehicleHeading = (pLoc['heading'] as num?)?.toDouble() ?? 0;
+          if (pLoc != null) {
+            _vehiclePos = LatLng((pLoc['lat'] as num).toDouble(), (pLoc['lng'] as num).toDouble());
+            _vehicleHeading = (pLoc['heading'] as num?)?.toDouble() ?? 0;
+          }
+          if (cLoc != null) {
+            _customerPos = LatLng((cLoc['lat'] as num).toDouble(), (cLoc['lng'] as num).toDouble());
+          }
           if (data['remainingKm'] != null) {
             _remainingKm = (data['remainingKm'] as num).toDouble();
           }
@@ -207,49 +211,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
     });
   }
 
-  void _toggleSimulation() {
-    if (_simulating) {
-      _simTimer?.cancel();
-      setState(() => _simulating = false);
-      return;
-    }
-    if (_routePoints.length < 2) return;
-    _simIndex = 0;
-    setState(() {
-      _simulating = true;
-      _vehiclePos = _routePoints.first;
-    });
-
-    // Smoothly move vehicle along actual OSRM road route (100% Ola/Uber preview feel!)
-    final step = max(1, (_routePoints.length / 80).floor());
-    _simTimer = Timer.periodic(const Duration(milliseconds: 220), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      _simIndex += step;
-      if (_simIndex >= _routePoints.length) {
-        _simIndex = _routePoints.length - 1;
-        timer.cancel();
-        setState(() {
-          _simulating = false;
-          _vehiclePos = _routePoints.last;
-          _remainingKm = 0;
-          _etaMinutes = 0;
-        });
-        return;
-      }
-      final prev = _vehiclePos ?? _routePoints.first;
-      final next = _routePoints[_simIndex];
-      final bearing = atan2(next.longitude - prev.longitude, next.latitude - prev.latitude) * 180 / pi;
-      setState(() {
-        _vehiclePos = next;
-        _vehicleHeading = bearing;
-        _updateEta(next, widget.drop);
-      });
-    });
-  }
-
   Future<void> _recenterOnMe() async {
     if (_myPos == null) {
       final pos = await LocationService.getCurrentPosition();
@@ -268,9 +229,19 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
   }
 
   Future<void> _openInGoogleMaps() async {
+    // Prefer native Android Google Maps turn-by-turn navigation intent first
+    final target = widget.isProvider ? widget.drop : (_vehiclePos ?? widget.drop);
+    final navUri = Uri.parse('google.navigation:q=${target.latitude},${target.longitude}&mode=d');
+    try {
+      if (await canLaunchUrl(navUri)) {
+        final ok = await launchUrl(navUri, mode: LaunchMode.externalApplication);
+        if (ok) return;
+      }
+    } catch (_) {}
+
     final uri = Uri.parse(
       'https://www.google.com/maps/dir/?api=1'
-      '&origin=${widget.pickup.latitude},${widget.pickup.longitude}'
+      '&origin=${(_myPos ?? widget.pickup).latitude},${(_myPos ?? widget.pickup).longitude}'
       '&destination=${widget.drop.latitude},${widget.drop.longitude}'
       '&travelmode=driving',
     );
@@ -358,50 +329,117 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                       child: const Icon(Icons.flag_rounded, color: AppTheme.lime, size: 18),
                     ),
                   ),
-                  // User's real GPS blue dot
+                  // Customer Live GPS Marker (visible to Driver/Rider!)
+                  if (_customerPos != null && widget.isProvider)
+                    Marker(
+                      point: _customerPos!,
+                      width: 96,
+                      height: 58,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF6B00),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text('ग्राहक लाइव', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w900)),
+                          ),
+                          const SizedBox(height: 2),
+                          Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF6B00),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2.5),
+                              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 6)],
+                            ),
+                            child: const Icon(Icons.person_pin_rounded, color: Colors.white, size: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  // User's own real GPS blue dot ("आप")
                   if (_myPos != null)
                     Marker(
                       point: _myPos!,
-                      width: 26,
-                      height: 26,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1A73E8).withValues(alpha: 0.22),
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Container(
-                          width: 13,
-                          height: 13,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1A73E8),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2.2),
+                      width: 60,
+                      height: 44,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0052CC),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text('आप', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900)),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1A73E8).withValues(alpha: 0.24),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1A73E8),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  // Live Moving Vehicle / Carrier Marker
+                  // Live Moving Vehicle / Rider Marker
                   if (_vehiclePos != null)
                     Marker(
                       point: _vehiclePos!,
-                      width: 48,
-                      height: 48,
-                      child: Transform.rotate(
-                        angle: _vehicleHeading * pi / 180,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryGreen,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppTheme.lime, width: 3),
-                            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 10)],
+                      width: 96,
+                      height: 70,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryGreen,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              isParcel ? 'पार्सल गाड़ी' : 'राइडर लाइव',
+                              style: const TextStyle(color: Colors.white, fontSize: 9.2, fontWeight: FontWeight.w900),
+                            ),
                           ),
-                          child: Icon(
-                            isParcel ? Icons.local_shipping_rounded : Icons.directions_car_filled_rounded,
-                            color: AppTheme.lime,
-                            size: 23,
+                          const SizedBox(height: 2),
+                          Transform.rotate(
+                            angle: _vehicleHeading * pi / 180,
+                            child: Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryGreen,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: AppTheme.lime, width: 3),
+                                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 10)],
+                              ),
+                              child: Icon(
+                                isParcel ? Icons.local_shipping_rounded : Icons.directions_car_filled_rounded,
+                                color: AppTheme.lime,
+                                size: 21,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                 ],
@@ -444,15 +482,13 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                           width: 8,
                           height: 8,
                           decoration: BoxDecoration(
-                            color: (_shareGps || _simulating || _gpsReady) ? AppTheme.lime : Colors.amber,
+                            color: (_shareGps || _gpsReady) ? AppTheme.lime : Colors.amber,
                             shape: BoxShape.circle,
                           ),
                         ),
                         const SizedBox(width: 7),
                         Text(
-                          _simulating
-                              ? 'LIVE PREVIEW'
-                              : (_shareGps ? 'LIVE GPS ON' : (s.isHi ? 'लाइव मैप' : 'LIVE MAP')),
+                          _shareGps ? 'LIVE GPS ON' : (s.isHi ? 'लाइव मैप' : 'LIVE MAP'),
                           style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
                       ],
@@ -556,12 +592,10 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                       children: [
                         Expanded(
                           child: FigmaPrimaryButton(
-                            label: _simulating
-                                ? (s.isHi ? 'प्रीव्यू रोकें' : 'Stop Preview')
-                                : (s.isHi ? 'गाड़ी चलाकर देखें' : 'Preview Ride'),
-                            backgroundColor: _simulating ? AppTheme.primaryGreen : AppTheme.lime,
-                            foregroundColor: _simulating ? Colors.white : AppTheme.textDark,
-                            onPressed: _toggleSimulation,
+                            label: s.isHi ? 'असली Google Map नेविगेशन खोलें' : 'Open Google Maps Navigation',
+                            backgroundColor: const Color(0xFF0052CC),
+                            foregroundColor: Colors.white,
+                            onPressed: _openInGoogleMaps,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -583,18 +617,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: TextButton.icon(
-                        onPressed: _openInGoogleMaps,
-                        icon: const Icon(Icons.directions_rounded, size: 17, color: AppTheme.primaryGreen),
-                        label: Text(
-                          s.isHi ? 'असली Google Maps में नेविगेट करें' : 'Navigate in Google Maps',
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryGreen),
-                        ),
-                      ),
                     ),
                   ],
                 ),

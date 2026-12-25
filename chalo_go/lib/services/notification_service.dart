@@ -47,10 +47,12 @@ class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
   static const _seenKey = 'chalogo_seen_notif_ids_v1';
-  static const _channelId = 'chalogo_alerts_high';
+  static const _channelId = 'chalogo_alerts_brand_v2';
+  static const _bookingChannelId = 'chalogo_booking_horn_v2';
   static bool _initialized = false;
   static Timer? _pollTimer;
   static Set<String> _seenIds = {};
+  static void Function(AppNotificationItem item)? onIncomingRideRequest;
 
   static Future<void> init(ApiService api) async {
     if (_initialized) {
@@ -66,16 +68,29 @@ class NotificationService {
       final androidImpl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await androidImpl?.requestNotificationsPermission();
 
-      // Create HIGH-importance channel with sound + vibration + banner popup
-      const channel = AndroidNotificationChannel(
+      // 1. Distinctive branded ChaloGo notification chime channel
+      const brandChannel = AndroidNotificationChannel(
         _channelId,
-        'Chalo Go Ride & Chat Alerts',
-        description: 'नई राइड, बुकिंग और चैट के लिए साउंड नोटिफिकेशन।',
+        'Chalo Go Brand Alerts',
+        description: 'नई राइड, सूचना और चैट के लिए Chalo Go की ख़ास टोन।',
         importance: Importance.max,
         playSound: true,
+        sound: RawResourceAndroidNotificationSound('chalogo_alert'),
         enableVibration: true,
       );
-      await androidImpl?.createNotificationChannel(channel);
+      await androidImpl?.createNotificationChannel(brandChannel);
+
+      // 2. Ride booked / request / accepted Horn ("beep-beep!") channel
+      const hornChannel = AndroidNotificationChannel(
+        _bookingChannelId,
+        'Chalo Go Ride Booked Horn',
+        description: 'राइड बुक या स्वीकार होने पर ख़ास हॉर्न टोन।',
+        importance: Importance.max,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound('chalogo_ride_booked'),
+        enableVibration: true,
+      );
+      await androidImpl?.createNotificationChannel(hornChannel);
 
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(_seenKey) ?? [];
@@ -126,12 +141,13 @@ class NotificationService {
   }
 
   /// Plays a crisp ringing heads-up notification immediately on the device.
-  /// Supports optional banner/photo via Android BigPictureStyleInformation.
+  /// Uses ChaloGo's custom branded chime, or the horn sound for booking confirmations/requests!
   static Future<void> showSoundAlert({
     required int id,
     required String title,
     required String body,
     String? imageUrl,
+    bool useBookingHorn = false,
   }) async {
     if (!_initialized) return;
     try {
@@ -146,12 +162,17 @@ class NotificationService {
 
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
-          _channelId,
-          'Chalo Go Ride & Chat Alerts',
-          channelDescription: 'नई राइड, बुकिंग और चैट के लिए साउंड नोटिफिकेशन।',
+          useBookingHorn ? _bookingChannelId : _channelId,
+          useBookingHorn ? 'Chalo Go Ride Booked Horn' : 'Chalo Go Brand Alerts',
+          channelDescription: useBookingHorn
+              ? 'राइड बुक या स्वीकार होने पर ख़ास हॉर्न टोन।'
+              : 'नई राइड, सूचना और चैट के लिए Chalo Go की ख़ास टोन।',
           importance: Importance.max,
           priority: Priority.high,
           playSound: true,
+          sound: RawResourceAndroidNotificationSound(
+            useBookingHorn ? 'chalogo_ride_booked' : 'chalogo_alert',
+          ),
           enableVibration: true,
           ticker: 'Chalo Go',
           icon: '@drawable/ic_stat_chalogo',
@@ -161,6 +182,19 @@ class NotificationService {
       );
       await _plugin.show(id: id, title: title, body: body, notificationDetails: details);
     } catch (_) {}
+  }
+
+  /// Plays the ChaloGo ride-booked horn confirmation alert locally.
+  static Future<void> playBookingHornAlert({
+    required String title,
+    required String body,
+  }) async {
+    await showSoundAlert(
+      id: DateTime.now().millisecondsSinceEpoch & 0x7FFFFFFF,
+      title: title,
+      body: body,
+      useBookingHorn: true,
+    );
   }
 
   static Future<List<AppNotificationItem>> fetchAll(ApiService api) async {
@@ -269,12 +303,18 @@ class NotificationService {
         final isRecent = createdAt == null || now.difference(createdAt).inMinutes.abs() <= 20;
         if (!item.isRead && isRecent && alerted < 3) {
           alerted++;
+          final isBookingEvent = ['ride_request', 'ride_accepted', 'parcel_accepted', 'booking_confirmed']
+              .contains(item.type);
           await showSoundAlert(
             id: item.id.hashCode & 0x7FFFFFFF,
             title: item.title,
             body: item.body,
             imageUrl: item.data?['imageUrl']?.toString(),
+            useBookingHorn: isBookingEvent,
           );
+          if (item.type == 'ride_request' && onIncomingRideRequest != null) {
+            onIncomingRideRequest!(item);
+          }
         }
       }
     }

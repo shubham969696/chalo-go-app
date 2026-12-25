@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ChaloGo Admin Panel — नियंत्रण केंद्र</title>
+<style>
+  :root {
+    --navy: #042b5e;
+    --blue: #005bea;
+    --cyan: #00a8e8;
+    --orange: #ff7a00;
+    --green: #16a34a;
+    --red: #dc2626;
+    --bg: #eef5ff;
+    --card: rgba(255,255,255,0.88);
+    --border: rgba(0,91,234,0.12);
+    --text: #0c1e33;
+    --muted: #5a6f86;
+    --shadow: 0 12px 32px rgba(4,43,94,0.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+    background: linear-gradient(135deg, #e5f2ff 0%, #f5f9ff 48%, #eaf8f1 78%, #fff4e6 100%);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  button, input, select, textarea { font-family: inherit; }
+
+  /* Login Overlay */
+  .login-wrap {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .login-card {
+    width: 100%; max-width: 420px; background: rgba(255,255,255,0.92); backdrop-filter: blur(18px);
+    border: 1px solid #fff; border-radius: 28px; padding: 34px 28px; box-shadow: 0 24px 60px rgba(4,43,94,0.16);
+    text-align: center;
+  }
+  .login-card img { width: 68px; height: 68px; border-radius: 18px; background: #fff; padding: 5px; box-shadow: 0 8px 20px rgba(0,91,234,0.18); margin-bottom: 12px; }
+  .brand { font-size: 28px; font-weight: 900; letter-spacing: -0.5px; }
+  .brand .c { color: var(--blue); } .brand .g { color: var(--orange); }
+  .sub { font-size: 13px; color: var(--muted); margin: 4px 0 22px; }
+  .field { text-align: left; margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; font-weight: 700; color: var(--navy); margin-bottom: 5px; }
+  .field input, .field select, .field textarea {
+    width: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid #d5e2f2;
+    background: #fff; font-size: 14px; color: var(--text); outline: none; transition: .18s;
+  }
+  .field input:focus, .field textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0,91,234,0.12); }
+  .btn-primary {
+    width: 100%; padding: 13px 18px; border: none; border-radius: 14px; cursor: pointer;
+    background: linear-gradient(90deg, var(--blue), #007bff); color: #fff; font-size: 15px; font-weight: 800;
+    box-shadow: 0 8px 20px rgba(0,91,234,0.28); transition: .18s;
+  }
+  .btn-primary:hover { transform: translateY(-1px); opacity: .96; }
+  .btn-primary:disabled { opacity: .6; cursor: wait; }
+  .err { color: var(--red); font-size: 12.5px; font-weight: 700; margin-top: 10px; min-height: 18px; }
+
+  /* Main App Shell */
+  .app { display: none; min-height: 100vh; }
+  .app.active { display: flex; }
+  .sidebar {
+    width: 248px; flex-shrink: 0; background: linear-gradient(180deg, #042b5e 0%, #063d82 100%);
+    color: #fff; padding: 20px 14px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+    overflow-y: auto;
+  }
+  .sb-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; border-bottom: 1px solid rgba(255,255,255,0.12); margin-bottom: 14px; }
+  .sb-brand img { width: 38px; height: 38px; border-radius: 11px; background: #fff; padding: 2px; }
+  .sb-brand b { font-size: 20px; font-weight: 900; letter-spacing: -.3px; }
+  .sb-brand span { display: block; font-size: 10.5px; color: #9fc7ff; font-weight: 600; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; margin-bottom: 4px;
+    border: none; border-radius: 12px; background: transparent; color: #d6e7ff; font-size: 13.5px; font-weight: 700;
+    cursor: pointer; text-align: left; transition: .15s;
+  }
+  .nav-item:hover { background: rgba(255,255,255,0.10); color: #fff; }
+  .nav-item.active { background: linear-gradient(90deg, #007bff, #00a8e8); color: #fff; box-shadow: 0 6px 16px rgba(0,0,0,0.18); }
+  .nav-badge { margin-left: auto; background: var(--orange); color: #fff; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 99px; }
+  .sb-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.12); }
+  .btn-logout { width: 100%; padding: 9px; border: 1px solid rgba(255,255,255,0.22); border-radius: 11px; background: rgba(255,255,255,0.08); color: #fff; font-weight: 700; cursor: pointer; }
+
+  .main { flex: 1; padding: 22px 26px 40px; min-width: 0; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .topbar h1 { font-size: 25px; font-weight: 900; color: var(--navy); }
+  .topbar p { font-size: 12.5px; color: var(--muted); }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .btn-soft {
+    padding: 9px 14px; border: 1px solid var(--border); border-radius: 12px; background: #fff; color: var(--navy);
+    font-size: 12.5px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 12px rgba(4,43,94,0.05);
+  }
+  .btn-soft:hover { background: #f0f6ff; }
+  .menu-toggle { display: none; }
+
+  /* KPI Grid */
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .kpi {
+    background: var(--card); backdrop-filter: blur(12px); border: 1px solid #fff; border-radius: 20px;
+    padding: 16px 18px; box-shadow: var(--shadow);
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .kpi-val { font-size: 28px; font-weight: 900; color: var(--navy); margin-top: 4px; }
+  .kpi-sub { font-size: 11px; color: var(--green); font-weight: 700; margin-top: 3px; }
+  .kpi.orange .kpi-val { color: #c45900; }
+  .kpi.red .kpi-val { color: var(--red); }
+  .kpi.green .kpi-val { color: var(--green); }
+
+  /* Panel Card & Table */
+  .card {
+    background: var(--card); backdrop-filter: blur(12px); border: 1px solid #fff; border-radius: 22px;
+    padding: 18px; box-shadow: var(--shadow); margin-bottom: 18px;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-head h2 { font-size: 16.5px; font-weight: 900; color: var(--navy); }
+  .search {
+    padding: 8px 13px; border-radius: 12px; border: 1.4px solid #d5e2f2; background: #fff; font-size: 13px; min-width: 220px; outline: none;
+  }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 10px 10px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .3px; color: var(--muted); border-bottom: 1.5px solid #e3ecf8; white-space: nowrap; }
+  td { padding: 11px 10px; border-bottom: 1px solid #edf3fa; vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+  .p-blue { background: #e1f0ff; color: #004bb5; }
+  .p-green { background: #dcfce7; color: #166534; }
+  .p-orange { background: #ffedd5; color: #9a3412; }
+  .p-red { background: #fee2e2; color: #991b1b; }
+  .p-gray { background: #edf2f7; color: #475569; }
+  .act { padding: 5px 10px; border-radius: 9px; border: none; font-size: 11.5px; font-weight: 800; cursor: pointer; margin-right: 4px; }
+  .act-green { background: #16a34a; color: #fff; }
+  .act-red { background: #dc2626; color: #fff; }
+  .act-blue { background: var(--blue); color: #fff; }
+  .act-orange { background: var(--orange); color: #fff; }
+
+  /* KYC Cards */
+  .kyc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+  .kyc-card { background: #fff; border: 1px solid #e2ecfa; border-radius: 18px; padding: 14px; box-shadow: 0 6px 18px rgba(4,43,94,0.05); }
+  .kyc-img { width: 100%; height: 170px; object-fit: cover; border-radius: 12px; background: #f2f6fc; cursor: pointer; margin: 10px 0; border: 1px solid #e5edf8; }
+  .no-img { width: 100%; height: 100px; border-radius: 12px; background: #f3f7fd; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; margin: 10px 0; }
+
+  /* Fare Rules Grid */
+  .fare-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+
+  /* Toast & Modal */
+  .toast {
+    position: fixed; bottom: 22px; right: 22px; background: var(--navy); color: #fff; padding: 12px 18px;
+    border-radius: 14px; font-size: 13px; font-weight: 700; box-shadow: 0 12px 30px rgba(0,0,0,0.22);
+    z-index: 9999; display: none;
+  }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(4,28,58,0.62); backdrop-filter: blur(5px);
+    display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-box { background: #fff; border-radius: 22px; padding: 18px; max-width: 92vw; max-height: 92vh; overflow: auto; }
+  .modal-box img { max-width: 82vw; max-height: 75vh; border-radius: 12px; display: block; }
+
+  @media (max-width: 860px) {
+    .sidebar { position: fixed; left: -260px; z-index: 100; transition: left .22s ease; }
+    .sidebar.open { left: 0; }
+    .menu-toggle { display: inline-flex; }
+    .main { padding: 16px 14px 30px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-card">
+    <img src="/admin/logo.png" alt="ChaloGo" onerror="this.style.display='none'" />
+    <div class="brand"><span class="c">Chalo</span><span class="g">Go</span> Admin</div>
+    <p class="sub">सुरक्षित नियंत्रण केंद्र — लाइव ऐप सर्वर से जुड़ा हुआ</p>
+    <div class="field">
+      <label>Admin ईमेल (ADMIN_EMAIL)</label>
+      <input id="loginEmail" type="email" placeholder="admin@chalogo.in" required />
+    </div>
+    <div class="field">
+      <label>Admin पासवर्ड (ADMIN_PASSWORD)</label>
+      <input id="loginPass" type="password" placeholder="••••••••" required />
+    </div>
+    <button id="loginBtn" class="btn-primary" type="submit">Admin लॉगिन करें →</button>
+    <div id="loginErr" class="err"></div>
+  </form>
+</div>
+
+<!-- MAIN ADMIN DASHBOARD -->
+<div id="appView" class="app">
+  <aside id="sidebar" class="sidebar">
+    <div class="sb-brand">
+      <img src="/admin/logo.png" alt="CG" onerror="this.style.display='none'" />
+      <div><b>ChaloGo</b><span>Admin Control Panel</span></div>
+    </div>
+    <button class="nav-item active" data-tab="overview">📊 डैशबोर्ड</button>
+    <button class="nav-item" data-tab="users">👥 यूज़र्स और ड्राइवर</button>
+    <button class="nav-item" data-tab="kyc">🪪 KYC सत्यापन <span id="kycBadge" class="nav-badge" style="display:none">0</span></button>
+    <button class="nav-item" data-tab="rides">🚗 सभी राइड्स</button>
+    <button class="nav-item" data-tab="bookings">📋 राइड बुकिंग</button>
+    <button class="nav-item" data-tab="parcels">📦 पार्सल</button>
+    <button class="nav-item" data-tab="payments">💰 भुगतान व पेआउट</button>
+    <button class="nav-item" data-tab="disputes">🛡️ शिकायत केंद्र <span id="dispBadge" class="nav-badge" style="display:none">0</span></button>
+    <button class="nav-item" data-tab="broadcast">📢 सभी को सूचना</button>
+    <button class="nav-item" data-tab="settings">⚙️ किराया व सेटिंग्स</button>
+    <div class="sb-foot">
+      <button id="logoutBtn" class="btn-logout">🚪 लॉग आउट करें</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="menuBtn" class="btn-soft menu-toggle">☰</button>
+        <div>
+          <h1 id="pageTitle">डैशबोर्ड</h1>
+          <p id="pageSub">ChaloGo लाइव डेटा — तुरंत अपडेट</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="refreshBtn" class="btn-soft">🔄 रिफ़्रेश</button>
+      </div>
+    </div>
+    <div id="content"></div>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="imgModal" class="modal-bg" onclick="this.classList.remove('open')">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <b id="imgModalTitle">दस्तावेज़ प्रीव्यू</b>
+      <button class="btn-soft" onclick="document.getElementById('imgModal').classList.remove('open')">✕ बंद</button>
+    </div>
+    <img id="imgModalSrc" alt="Document" />
+  </div>
+</div>
+
+<script>
+const TOKEN_KEY = 'cg_admin_token';
+let token = localStorage.getItem(TOKEN_KEY) || '';
+let activeTab = 'overview';
+
+const TAB_META = {
+  overview: ['डैशबोर्ड', 'ChaloGo लाइव आँकड़े और हालिया गतिविधि'],
+  users: ['यूज़र्स और ड्राइवर', 'सभी पंजीकृत ग्राहक, KYC स्थिति और ब्लॉक/अनब्लॉक'],
+  kyc: ['KYC सत्यापन', 'आधार, DL, RC, बीमा और गाड़ी फ़ोटो जाँचें'],
+  rides: ['सभी राइड्स', 'ड्राइवरों द्वारा पोस्ट की गई सभी यात्राएँ'],
+  bookings: ['राइड बुकिंग', 'सभी यात्री बुकिंग और भुगतान स्थिति'],
+  parcels: ['पार्सल डिलीवरी', 'सभी पार्सल अनुरोध और डिलीवरी स्टेटस'],
+  payments: ['भुगतान व पेआउट', 'ऑनलाइन भुगतान और निकासी खाता बही'],
+  disputes: ['शिकायत केंद्र', 'मदद और सुरक्षा से आई सभी शिकायतें'],
+  broadcast: ['सभी को सूचना भेजें', 'एक क्लिक में हर ChaloGo फ़ोन पर नोटिफिकेशन भेजें'],
+  settings: ['किराया दरें व सेटिंग्स', 'ऐप में तुरंत लागू होने वाली लाइव कीमतें और कमीशन'],
+};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDate = (d) => d ? new Date(d).toLocaleString('en-IN', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '—';
+const pill = (status) => {
+  const m = {
+    active:'p-green', verified:'p-green', completed:'p-green', delivered:'p-green', paid:'p-green', resolved:'p-green', captured:'p-green',
+    open:'p-blue', confirmed:'p-blue', in_progress:'p-blue', in_transit:'p-blue',
+    pending:'p-orange', payment_pending:'p-orange', requested:'p-orange', cash_on_ride:'p-orange', cash_on_delivery:'p-orange', in_review:'p-orange',
+    blocked:'p-red', rejected:'p-red', cancelled:'p-red', unpaid:'p-red',
+  };
+  return `<span class="pill ${m[status] || 'p-gray'}">${esc(status || '—')}</span>`;
+};
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = isErr ? '#dc2626' : '#042b5e';
+  el.style.display = 'block';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.style.display = 'none', 3200);
+}
+
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch(path, { ...opts, headers });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/api/admin/login') {
+    logout();
+    throw new Error('सत्र समाप्त हो गया, कृपया पुनः लॉगिन करें।');
+  }
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error?.message || 'अनुरोध विफल हुआ');
+  }
+  return data;
+}
+
+function showApp() {
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('appView').classList.add('active');
+  loadTab(activeTab);
+}
+
+function logout() {
+  token = '';
+  localStorage.removeItem(TOKEN_KEY);
+  document.getElementById('appView').classList.remove('active');
+  document.getElementById('loginView').style.display = 'flex';
+}
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('loginBtn');
+  const err = document.getElementById('loginErr');
+  err.textContent = '';
+  btn.disabled = true;
+  try {
+    const res = await api('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: document.getElementById('loginEmail').value.trim(),
+        password: document.getElementById('loginPass').value,
+      }),
+    });
+    token = res.token;
+    localStorage.setItem(TOKEN_KEY, token);
+    showApp();
+  } catch (ex) {
+    err.textContent = ex.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('logoutBtn').addEventListener('click', logout);
+document.getElementById('refreshBtn').addEventListener('click', () => loadTab(activeTab));
+document.getElementById('menuBtn').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b === btn));
+    document.getElementById('sidebar').classList.remove('open');
+    loadTab(activeTab);
+  });
+});
+
+async function loadTab(tab) {
+  const [title, sub] = TAB_META[tab] || ['Admin', ''];
+  document.getElementById('pageTitle').textContent = title;
+  document.getElementById('pageSub').textContent = sub;
+  const content = document.getElementById('content');
+  content.innerHTML = '<div class="card">डेटा लोड हो रहा है...</div>';
+  try {
+    if (tab === 'overview') return await renderOverview(content);
+    if (tab === 'users') return await renderUsers(content);
+    if (tab === 'kyc') return await renderKyc(content);
+    if (tab === 'rides') return await renderRides(content);
+    if (tab === 'bookings') return await renderBookings(content);
+    if (tab === 'parcels') return await renderParcels(content);
+    if (tab === 'payments') return await renderPayments(content);
+    if (tab === 'disputes') return await renderDisputes(content);
+    if (tab === 'broadcast') return renderBroadcast(content);
+    if (tab === 'settings') return await renderSettings(content);
+  } catch (e) {
+    content.innerHTML = `<div class="card" style="color:#dc2626;font-weight:700;">त्रुटि: ${esc(e.message)}</div>`;
+  }
+}
+
+function updateBadges(m) {
+  const kb = document.getElementById('kycBadge');
+  kb.style.display = m.pendingKyc > 0 ? 'inline-block' : 'none';
+  kb.textContent = m.pendingKyc;
+  const db = document.getElementById('dispBadge');
+  db.style.display = m.openDisputes > 0 ? 'inline-block' : 'none';
+  db.textContent = m.openDisputes;
+}
+
+async function renderOverview(el) {
+  const data = await api('/api/admin/overview');
+  const m = data.metrics;
+  updateBadges(m);
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">कुल यूज़र्स</div><div class="kpi-val">${m.totalUsers}</div><div class="kpi-sub">${m.verifiedDrivers} सत्यापित ड्राइवर</div></div>
+      <div class="kpi"><div class="kpi-label">सक्रिय राइड्स</div><div class="kpi-val">${m.activeRides}</div><div class="kpi-sub">कुल ${m.totalRides} पोस्ट</div></div>
+      <div class="kpi"><div class="kpi-label">कुल बुकिंग</div><div class="kpi-val">${m.totalBookings}</div><div class="kpi-sub">${m.completedBookings} पूरी हुई</div></div>
+      <div class="kpi"><div class="kpi-label">पार्सल</div><div class="kpi-val">${m.totalParcels}</div><div class="kpi-sub">लाइव पार्सल</div></div>
+      <div class="kpi green"><div class="kpi-label">कुल बुकिंग वैल्यू (GMV)</div><div class="kpi-val">₹${Math.round(m.totalGmv)}</div><div class="kpi-sub">ऑनलाइन: ₹${Math.round(m.onlineGmv)}</div></div>
+      <div class="kpi green"><div class="kpi-label">प्लेटफ़ॉर्म कमीशन</div><div class="kpi-val">₹${Math.round(m.totalCommission)}</div><div class="kpi-sub">कैप्चर पेमेंट से</div></div>
+      <div class="kpi orange"><div class="kpi-label">पेंडिंग KYC</div><div class="kpi-val">${m.pendingKyc}</div><div class="kpi-sub">समीक्षा बाकी</div></div>
+      <div class="kpi red"><div class="kpi-label">खुली शिकायतें</div><div class="kpi-val">${m.openDisputes}</div><div class="kpi-sub">मदद केंद्र से</div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>हालिया राइड बुकिंग</h2><button class="btn-soft" onclick="document.querySelector('[data-tab=bookings]').click()">सभी देखें →</button></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>रूट</th><th>यात्री</th><th>ड्राइवर</th><th>किराया</th><th>स्थिति</th><th>पेमेंट</th><th>समय</th></tr></thead>
+        <tbody>
+          ${data.recentBookings.length ? data.recentBookings.map(b => `<tr>
+            <td><b>${esc(b.pickup_name)}</b> → ${esc(b.drop_name)}</td>
+            <td>${esc(b.rider_name || '—')}</td><td>${esc(b.driver_name || '—')}</td>
+            <td><b>₹${Math.round(b.total_amount)}</b></td>
+            <td>${pill(b.status)}</td><td>${pill(b.payment_status)}</td><td>${fmtDate(b.created_at)}</td>
+          </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:#64748b;">अभी कोई बुकिंग नहीं है</td></tr>'}
+        </tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>सिस्टम ऑडिट लॉग</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>एक्शन</th><th>मॉड्यूल</th><th>समय</th></tr></thead>
+        <tbody>${data.recentAudits.slice(0,8).map(a => `<tr><td><b>${esc(a.action)}</b></td><td>${esc(a.entity_type)}</td><td>${fmtDate(a.created_at)}</td></tr>`).join('') || '<tr><td colspan="3">कोई लॉग नहीं</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+}
+
+async function renderUsers(el, q = '') {
+  const data = await api('/api/admin/users' + (q ? `?q=${encodeURIComponent(q)}` : ''));
+  el.innerHTML = `<div class="card">
+    <div class="card-head">
+      <h2>सभी यूज़र्स (${data.users.length})</h2>
+      <input id="userSearch" class="search" placeholder="नाम, मोबाइल या ईमेल खोजें..." value="${esc(q)}" />
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>नाम</th><th>मोबाइल / ईमेल</th><th>गाड़ियाँ</th><th>KYC</th><th>वॉलेट / बैंक</th><th>स्थिति</th><th>एक्शन</th></tr></thead>
+      <tbody>
+        ${data.users.map(u => `<tr>
+          <td><b>${esc(u.name || 'No Name')}</b><br><span style="font-size:11px;color:#64748b">${esc(u.auth_provider)} · ★ ${Number(u.rating_avg||5).toFixed(1)}</span></td>
+          <td>${esc(u.phone)}<br><span style="font-size:11.5px;color:#64748b">${esc(u.email || '—')}</span></td>
+          <td>${u.vehiclesCount}</td>
+          <td>${u.docsVerified}/${u.docsTotal}</td>
+          <td><b>₹${Math.round(u.wallet_balance||0)}</b><br><span style="font-size:11px;color:#005bea">${esc(u.upiId || u.bankName || '')}</span></td>
+          <td>${pill(u.status)}</td>
+          <td>${u.status === 'blocked'
+            ? `<button class="act act-green" onclick="toggleUser('${u.id}','active')">अनब्लॉक</button>`
+            : `<button class="act act-red" onclick="toggleUser('${u.id}','blocked')">ब्लॉक</button>`}</td>
+        </tr>`).join('') || '<tr><td colspan="7" style="text-align:center">कोई यूज़र नहीं मिला</td></tr>'}
+      </tbody>
+    </table></div>
+  </div>`;
+  document.getElementById('userSearch').addEventListener('change', (e) => renderUsers(el, e.target.value));
+}
+
+async function toggleUser(id, status) {
+  if (!confirm(status === 'blocked' ? 'क्या आप इस यूज़र को ब्लॉक करना चाहते हैं?' : 'क्या आप इस यूज़र को अनब्लॉक करना चाहते हैं?')) return;
+  try {
+    await api(`/api/admin/users/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+    toast(status === 'blocked' ? 'यूज़र ब्लॉक हो गया' : 'यूज़र अनब्लॉक हो गया ✅');
+    loadTab('users');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renderKyc(el, filter = '') {
+  const data = await api('/api/admin/kyc' + (filter ? `?status=${filter}` : ''));
+  const labels = { identity:'आधार / ID', driving_license:'ड्राइविंग लाइसेंस', rc:'RC (रजिस्ट्रेशन)', insurance:'बीमा', vehicle_photo:'वाहन फ़ोटो' };
+  el.innerHTML = `<div class="card">
+    <div class="card-head">
+      <h2>KYC व वाहन दस्तावेज़ (${data.documents.length})</h2>
+      <div>
+        <button class="btn-soft" onclick="renderKyc(document.getElementById('content'),'')">सभी</button>
+        <button class="btn-soft" onclick="renderKyc(document.getElementById('content'),'pending')">पेंडिंग</button>
+        <button class="btn-soft" onclick="renderKyc(document.getElementById('content'),'verified')">सत्यापित</button>
+      </div>
+    </div>
+    ${data.documents.length ? `<div class="kyc-grid">${data.documents.map(d => {
+      const hasImg = d.file_ref && (String(d.file_ref).startsWith('data:image') || String(d.file_ref).startsWith('http'));
+      return `<div class="kyc-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <b>${esc(labels[d.doc_type] || d.doc_type)}</b> ${pill(d.status)}
+        </div>
+        <div style="font-size:12px;color:#5a6f86;margin-top:4px;">${esc(d.user_name || 'User')} · ${esc(d.doc_number_masked || '—')}</div>
+        ${hasImg
+          ? `<img class="kyc-img" src="${esc(d.file_ref)}" onclick="previewImg('${esc(labels[d.doc_type]||d.doc_type)} — ${esc(d.user_name||'')}', this.src)" />`
+          : `<div class="no-img">फ़ोटो उपलब्ध नहीं</div>`}
+        ${d.reviewer_note ? `<div style="font-size:11.5px;color:#9a3412;margin-bottom:8px;">नोट: ${esc(d.reviewer_note)}</div>` : ''}
+        <div>
+          <button class="act act-green" onclick="reviewKyc('${d.id}','verified')">✅ सत्यापित करें</button>
+          <button class="act act-red" onclick="reviewKyc('${d.id}','rejected')">❌ अस्वीकृत</button>
+        </div>
+      </div>`;
+    }).join('')}</div>` : '<p style="color:#64748b">अभी कोई KYC दस्तावेज़ अपलोड नहीं हुआ है।</p>'}
+  </div>`;
+}
+
+function previewImg(title, src) {
+  document.getElementById('imgModalTitle').textContent = title;
+  document.getElementById('imgModalSrc').src = src;
+  document.getElementById('imgModal').classList.add('open');
+}
+
+async function reviewKyc(id, status) {
+  let note = '';
+  if (status === 'rejected') {
+    note = prompt('अस्वीकृत करने का कारण लिखें:', 'कृपया साफ़ फ़ोटो दोबारा अपलोड करें।');
+    if (note === null) return;
+  }
+  try {
+    await api(`/api/admin/kyc/${id}/review`, { method:'POST', body: JSON.stringify({ status, note }) });
+    toast(status === 'verified' ? 'KYC सत्यापित हो गया ✅' : 'KYC अस्वीकृत कर दिया गया');
+    loadTab('kyc');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renderRides(el) {
+  const data = await api('/api/admin/rides');
+  el.innerHTML = `<div class="card"><div class="card-head"><h2>सभी राइड्स (${data.rides.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>ड्राइवर</th><th>रूट</th><th>वाहन</th><th>सीट</th><th>किराया</th><th>स्थिति</th><th>एक्शन</th></tr></thead>
+      <tbody>${data.rides.map(r => `<tr>
+        <td><b>${esc(r.driver_name || '—')}</b><br><span style="font-size:11px;color:#64748b">${esc(r.driver_phone||'')}</span></td>
+        <td>${esc(r.origin_name)} → ${esc(r.dest_name)}<br><span style="font-size:11px;color:#64748b">${Number(r.distance_km||0).toFixed(1)} km</span></td>
+        <td>${esc((r.vehicle_type||'').toUpperCase())}</td>
+        <td>${r.available_seats}/${r.total_seats}</td>
+        <td><b>₹${Math.round(r.suggested_fare||0)}</b></td>
+        <td>${pill(r.status)}</td>
+        <td>${r.status === 'open'
+          ? `<button class="act act-red" onclick="setRideStatus('${r.id}','cancelled')">रद्द करें</button>`
+          : `<button class="act act-blue" onclick="setRideStatus('${r.id}','open')">फिर खोलें</button>`}</td>
+      </tr>`).join('') || '<tr><td colspan="7" style="text-align:center">कोई राइड नहीं</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+
+async function setRideStatus(id, status) {
+  try {
+    await api(`/api/admin/rides/${id}/status`, { method:'POST', body: JSON.stringify({ status }) });
+    toast('राइड स्थिति अपडेट हुई ✅');
+    loadTab('rides');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renderBookings(el) {
+  const data = await api('/api/admin/bookings');
+  el.innerHTML = `<div class="card"><div class="card-head"><h2>सभी राइड बुकिंग (${data.bookings.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>रूट</th><th>यात्री</th><th>ड्राइवर</th><th>सीट</th><th>किराया</th><th>कमीशन</th><th>स्थिति</th><th>पेमेंट</th><th>समय</th></tr></thead>
+      <tbody>${data.bookings.map(b => `<tr>
+        <td><b>${esc(b.pickup_name)}</b> → ${esc(b.drop_name)}</td>
+        <td>${esc(b.rider_name||'—')}</td><td>${esc(b.driver_name||'—')}</td>
+        <td>${b.seats_requested}</td><td><b>₹${Math.round(b.total_amount)}</b></td><td>₹${Math.round(b.commission_amount||0)}</td>
+        <td>${pill(b.status)}</td><td>${pill(b.payment_status)}</td><td>${fmtDate(b.created_at)}</td>
+      </tr>`).join('') || '<tr><td colspan="9" style="text-align:center">कोई बुकिंग नहीं</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+
+async function renderParcels(el) {
+  const data = await api('/api/admin/parcels');
+  el.innerHTML = `<div class="card"><div class="card-head"><h2>सभी पार्सल (${data.parcels.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>रूट</th><th>भेजने वाला</th><th>कैरियर</th><th>प्रकार / वज़न</th><th>शुल्क</th><th>स्थिति</th><th>पेमेंट</th></tr></thead>
+      <tbody>${data.parcels.map(p => `<tr>
+        <td><b>${esc(p.pickup_name)}</b> → ${esc(p.drop_name)}</td>
+        <td>${esc(p.sender_name||'—')}</td><td>${esc(p.carrier_name||'—')}</td>
+        <td>${esc(p.parcel_type)} · ${esc(p.size)} · ${p.weight_kg}kg</td>
+        <td><b>₹${Math.round(p.total_amount)}</b></td>
+        <td>${pill(p.status)}</td><td>${pill(p.payment_status)}</td>
+      </tr>`).join('') || '<tr><td colspan="7" style="text-align:center">कोई पार्सल नहीं</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+
+async function renderPayments(el) {
+  const data = await api('/api/admin/payments');
+  el.innerHTML = `
+    <div class="card"><div class="card-head"><h2>पेमेंट लेन-देन (${data.payments.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>प्रकार</th><th>पेयर</th><th>प्राप्तकर्ता</th><th>विधि</th><th>राशि</th><th>कमीशन</th><th>स्थिति</th><th>समय</th></tr></thead>
+        <tbody>${data.payments.map(p => `<tr>
+          <td>${esc(p.booking_type)}</td><td>${esc(p.payer_name||'—')}</td><td>${esc(p.payee_name||'—')}</td>
+          <td>${esc(p.method)} (${esc(p.gateway_provider)})</td><td><b>₹${Math.round(p.amount)}</b></td><td>₹${Math.round(p.commission_amount||0)}</td>
+          <td>${pill(p.status)}</td><td>${fmtDate(p.created_at)}</td>
+        </tr>`).join('') || '<tr><td colspan="8" style="text-align:center">कोई ऑनलाइन पेमेंट रिकॉर्ड नहीं</td></tr>'}</tbody>
+      </table></div>
+    </div>
+    <div class="card"><div class="card-head"><h2>निकासी अनुरोध (${data.payouts.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>यूज़र</th><th>विवरण</th><th>राशि</th><th>समय</th></tr></thead>
+        <tbody>${data.payouts.map(p => `<tr><td><b>${esc(p.user_name||'—')}</b></td><td>${esc(p.description)}</td><td><b>₹${Math.round(p.amount)}</b></td><td>${fmtDate(p.created_at)}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center">कोई निकासी अनुरोध नहीं</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+}
+
+async function renderDisputes(el) {
+  const data = await api('/api/admin/disputes');
+  el.innerHTML = `<div class="card"><div class="card-head"><h2>शिकायत व सुरक्षा मामले (${data.disputes.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>यूज़र</th><th>श्रेणी</th><th>विवरण</th><th>स्थिति</th><th>समय</th><th>एक्शन</th></tr></thead>
+      <tbody>${data.disputes.map(d => `<tr>
+        <td><b>${esc(d.user_name||'—')}</b><br><span style="font-size:11px;color:#64748b">${esc(d.user_phone||'')}</span></td>
+        <td>${esc(d.category)}</td>
+        <td style="max-width:280px">${esc(d.description)}${d.resolution_note?`<br><span style="color:#16a34a;font-size:11.5px">जवाब: ${esc(d.resolution_note)}</span>`:''}</td>
+        <td>${pill(d.status)}</td><td>${fmtDate(d.created_at)}</td>
+        <td>${d.status !== 'resolved' ? `<button class="act act-green" onclick="resolveDispute('${d.id}')">हल करें</button>` : '—'}</td>
+      </tr>`).join('') || '<tr><td colspan="6" style="text-align:center">कोई शिकायत नहीं 🎉</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+
+async function resolveDispute(id) {
+  const note = prompt('यूज़र के लिए समाधान नोट लिखें:', 'आपकी शिकायत का समाधान कर दिया गया है।');
+  if (note === null) return;
+  try {
+    await api(`/api/admin/disputes/${id}/resolve`, { method:'POST', body: JSON.stringify({ status:'resolved', resolutionNote: note }) });
+    toast('शिकायत हल हो गई ✅');
+    loadTab('disputes');
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderBroadcast(el) {
+  el.innerHTML = `<div class="card" style="max-width:620px;">
+    <div class="card-head"><h2>सभी ChaloGo यूज़र्स को लाइव नोटिफिकेशन भेजें</h2></div>
+    <form id="bcForm">
+      <div class="field"><label>शीर्षक (Title)</label><input id="bcTitle" required placeholder="जैसे: ChaloGo खास ऑफर 🎉" /></div>
+      <div class="field"><label>संदेश (Message)</label><textarea id="bcBody" rows="4" required placeholder="जैसे: आज राइड बुक करने पर सुरक्षित व कम किराये का लाभ उठाएँ!"></textarea></div>
+      <button class="btn-primary" type="submit">📢 सभी फ़ोन पर सूचना भेजें</button>
+    </form>
+  </div>`;
+  document.getElementById('bcForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/broadcast', {
+        method:'POST',
+        body: JSON.stringify({ title: document.getElementById('bcTitle').value.trim(), body: document.getElementById('bcBody').value.trim() }),
+      });
+      toast('सभी यूज़र्स को नोटिफिकेशन भेज दिया गया! 📢');
+      e.target.reset();
+    } catch (ex) { toast(ex.message, true); }
+  });
+}
+
+async function renderSettings(el) {
+  const data = await api('/api/admin/settings');
+  const f = data.fare;
+  const s = data.service;
+  const v = f.ride.perKmByVehicle || {};
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><h2>लाइव सर्वर स्थिति</h2></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span class="pill p-blue">Auth: ${esc(s.authMode)}</span>
+        <span class="pill p-blue">Payment: ${esc(s.paymentMode)}</span>
+        <span class="pill ${s.razorpayConfigured?'p-green':'p-orange'}">Razorpay: ${s.razorpayConfigured?'चालू':'सेट नहीं'}</span>
+        <span class="pill ${s.broadcastNewRides?'p-green':'p-gray'}">Broadcast Rides: ${s.broadcastNewRides?'ON':'OFF'}</span>
+        <span class="pill ${s.googleMapsConfigured?'p-green':'p-orange'}">Google Maps Key: ${s.googleMapsConfigured?'ON':'OSM/OSRM Free'}</span>
+      </div>
+    </div>
+    <form id="fareForm" class="card">
+      <div class="card-head"><h2>लाइव किराया दरें बदलें (ऐप में तुरंत लागू!)</h2></div>
+      <div class="fare-grid">
+        <div class="field"><label>कमीशन (%)</label><input id="fComm" type="number" step="0.5" value="${(f.commissionRate*100).toFixed(1)}" /></div>
+        <div class="field"><label>राइड Base Fare (₹)</label><input id="fBase" type="number" step="1" value="${f.ride.baseFare}" /></div>
+        ${Object.keys(v).map(k => `<div class="field"><label>${esc(k.toUpperCase())} (₹/km)</label><input data-veh="${esc(k)}" type="number" step="0.5" value="${v[k]}" /></div>`).join('')}
+        <div class="field"><label>पार्सल Base (₹)</label><input id="pBase" type="number" step="1" value="${f.parcel.baseFare}" /></div>
+        <div class="field"><label>पार्सल (₹/km)</label><input id="pKm" type="number" step="0.5" value="${f.parcel.perKm}" /></div>
+        <div class="field"><label>Fragile Addon (₹)</label><input id="pFrag" type="number" step="1" value="${f.parcel.fragileAddon}" /></div>
+      </div>
+      <button class="btn-primary" style="max-width:280px;margin-top:10px;" type="submit">💾 किराया दरें सेव करें</button>
+    </form>`;
+  document.getElementById('fareForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const perKmByVehicle = {};
+    document.querySelectorAll('[data-veh]').forEach((inp) => perKmByVehicle[inp.dataset.veh] = Number(inp.value));
+    try {
+      await api('/api/admin/settings', {
+        method:'POST',
+        body: JSON.stringify({
+          commissionRate: Number(document.getElementById('fComm').value) / 100,
+          ride: { baseFare: Number(document.getElementById('fBase').value), perKmByVehicle },
+          parcel: {
+            baseFare: Number(document.getElementById('pBase').value),
+            perKm: Number(document.getElementById('pKm').value),
+            fragileAddon: Number(document.getElementById('pFrag').value),
+          },
+        }),
+      });
+      toast('किराया दरें लाइव अपडेट हो गईं! ✅');
+    } catch (ex) { toast(ex.message, true); }
+  });
+}
+
+if (token) showApp();
+</script>
+</body>
+</html>

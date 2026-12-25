@@ -113,6 +113,12 @@ module.exports = {
     releaseNotes: process.env.APP_RELEASE_NOTES || 'बग फ़िक्स और प्रदर्शन सुधार।',
   },
 
+  // Web Admin Panel Credentials (set ADMIN_EMAIL & ADMIN_PASSWORD in Render Environment!)
+  admin: {
+    email: process.env.ADMIN_EMAIL || '',
+    password: process.env.ADMIN_PASSWORD || '',
+  },
+
   // Prohibited parcel items (PDF Section 6 & 13)
   prohibitedItems: [
     'weapons_explosives',

@@ -1,6 +1,8 @@
 'use strict';
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { URL } = require('node:url');
 const config = require('./config');
 const { getDb } = require('./db');
@@ -15,6 +17,7 @@ const { handleUtilsRoutes } = require('./routes/utils');
 const { handleNotificationRoutes } = require('./routes/notifications');
 const { handleChatRoutes } = require('./routes/chat');
 const { handleCallRoutes } = require('./routes/calls');
+const { handleAdminRoutes, applyStoredFareRules } = require('./routes/admin');
 const { getEmailOtpProvider } = require('./utils/mailer');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
@@ -74,7 +77,8 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
     (await handleUtilsRoutes(ctx)) ||
     (await handleNotificationRoutes(ctx)) ||
     (await handleChatRoutes(ctx)) ||
-    (await handleCallRoutes(ctx));
+    (await handleCallRoutes(ctx)) ||
+    (await handleAdminRoutes(ctx));
 
   if (!result) {
     throw new HttpError(404, `Route not found: ${upperMethod} ${pathname}`, 'not_found');
@@ -85,8 +89,37 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
 
 function createAppServer(customDb = null) {
   const db = customDb || getDb();
+  applyStoredFareRules(db);
+
+  const adminHtmlPath = path.join(__dirname, '..', 'public', 'admin', 'index.html');
 
   return http.createServer(async (req, res) => {
+    // Serve Web Admin Dashboard SPA directly from Render at /admin
+    const reqPath = (req.url || '/').split('?')[0];
+    if (req.method === 'GET' && reqPath === '/admin/logo.png') {
+      try {
+        const png = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin', 'logo.png'));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.end(png);
+        return;
+      } catch (_) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+    }
+    if (req.method === 'GET' && (reqPath === '/admin' || reqPath === '/admin/' || reqPath === '/admin/index.html')) {
+      try {
+        const html = fs.readFileSync(adminHtmlPath);
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(html);
+        return;
+      } catch (e) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Admin UI not found');
+        return;
+      }
+    }
     // Handle CORS preflight
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {

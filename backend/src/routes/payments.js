@@ -725,28 +725,7 @@ async function handlePaymentRoutes({ db, method, pathname, req, body, rawBody = 
     return { status: 200, payload: { ok: true, areas } };
   }
 
-  // GET /api/admin/overview — Web Admin summary (PDF Section 10)
-  if (method === 'GET' && pathname === '/api/admin/overview') {
-    const user = requireAuth(db, req);
-    if (!user.is_admin) throw new HttpError(403, 'Admin access required', 'forbidden');
-
-    return {
-      status: 200,
-      payload: {
-        ok: true,
-        metrics: {
-          totalUsers: db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
-          activeRides: db.prepare("SELECT COUNT(*) AS c FROM rides WHERE status = 'open'").get().c,
-          totalBookings: db.prepare('SELECT COUNT(*) AS c FROM ride_bookings').get().c,
-          totalParcels: db.prepare('SELECT COUNT(*) AS c FROM parcels').get().c,
-          openDisputes: db.prepare("SELECT COUNT(*) AS c FROM disputes WHERE status = 'open'").get().c,
-          totalRevenueGmv: db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE status = 'captured'").get().s,
-          totalCommission: db.prepare("SELECT COALESCE(SUM(commission_amount), 0) AS s FROM payments WHERE status = 'captured'").get().s,
-        },
-        recentAudits: db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 20').all(),
-      },
-    };
-  }
+  // Admin routes are now served by backend/src/routes/admin.js
 
   return null;
 }

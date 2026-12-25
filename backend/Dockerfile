@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json ./
 COPY src ./src
 COPY db ./db
+COPY public ./public
 
 # Persistent directory for SQLite database (mount Render Disk at /var/data)
 RUN mkdir -p /var/data && chown -R node:node /app /var/data

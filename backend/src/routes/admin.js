@@ -1,0 +1,505 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const config = require('../config');
+const { runTransaction, writeAudit } = require('../db');
+const { HttpError, requireAuth, sha256, verifyPassword } = require('../utils/http');
+const { createNotification } = require('./notifications');
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+function requireAdmin(db, req) {
+  const user = requireAuth(db, req);
+  if (!user.is_admin) {
+    throw new HttpError(403, 'केवल Admin के लिए अनुमति है।', 'forbidden');
+  }
+  return user;
+}
+
+function applyStoredFareRules(db) {
+  try {
+    const rideRule = db.prepare("SELECT * FROM fare_rules WHERE service_type = 'ride' AND is_active = 1 ORDER BY created_at DESC LIMIT 1").get();
+    if (rideRule) {
+      config.fare.commissionRate = Number(rideRule.commission_rate);
+      config.fare.gstRate = Number(rideRule.gst_rate);
+      config.fare.gatewayFeeRate = Number(rideRule.gateway_fee_rate);
+      const parsed = JSON.parse(rideRule.rules_json);
+      if (parsed && typeof parsed === 'object') {
+        config.fare.ride = { ...config.fare.ride, ...parsed, perKmByVehicle: { ...config.fare.ride.perKmByVehicle, ...(parsed.perKmByVehicle || {}) } };
+      }
+    }
+    const parcelRule = db.prepare("SELECT * FROM fare_rules WHERE service_type = 'parcel' AND is_active = 1 ORDER BY created_at DESC LIMIT 1").get();
+    if (parcelRule) {
+      const parsed = JSON.parse(parcelRule.rules_json);
+      if (parsed && typeof parsed === 'object') {
+        config.fare.parcel = { ...config.fare.parcel, ...parsed, sizeAddon: { ...config.fare.parcel.sizeAddon, ...(parsed.sizeAddon || {}) } };
+      }
+    }
+  } catch (_) {}
+}
+
+function ensureRootAdminSession(db, email, deviceInfo = 'admin-web') {
+  const now = new Date().toISOString();
+  const rootId = 'admin-root';
+  let user = db.prepare('SELECT * FROM users WHERE id = ?').get(rootId);
+  if (!user) {
+    db.prepare(`
+      INSERT INTO users (id, phone, name, email, language, role_flags, is_admin, status, auth_provider, terms_accepted_at, privacy_accepted_at, created_at, updated_at)
+      VALUES (?, 'admin:root', 'ChaloGo Admin', ?, 'hi', 'admin', 1, 'active', 'admin_env', ?, ?, ?, ?)
+    `).run(rootId, email, now, now, now, now);
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(rootId);
+  } else {
+    db.prepare('UPDATE users SET is_admin = 1, email = ?, status = ?, updated_at = ? WHERE id = ?')
+      .run(email, 'active', now, rootId);
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(rootId);
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+  db.prepare('INSERT INTO sessions (token_hash, user_id, device_info, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(sha256(token), user.id, deviceInfo, expiresAt, now);
+  return { token, user };
+}
+
+async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
+  // POST /api/admin/login — Authenticate via ADMIN_EMAIL + ADMIN_PASSWORD env vars OR is_admin=1 user
+  if (method === 'POST' && pathname === '/api/admin/login') {
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!email || !password) {
+      throw new HttpError(400, 'कृपया Admin ईमेल और पासवर्ड दोनों दर्ज करें।', 'missing_credentials');
+    }
+
+    const envEmail = String(config.admin.email || '').trim().toLowerCase();
+    const envPass = String(config.admin.password || '');
+
+    // 1. Check secure Render environment credentials
+    if (envEmail && envPass && safeEqual(email, envEmail) && safeEqual(password, envPass)) {
+      const { token, user } = ensureRootAdminSession(db, envEmail, req.headers['user-agent'] || 'admin-web');
+      writeAudit(db, { actorId: user.id, action: 'admin.login', entityType: 'admin', entityId: user.id });
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          token,
+          admin: { id: user.id, name: user.name, email: user.email, role: 'super_admin' },
+        },
+      };
+    }
+
+    // 2. Fallback: existing DB user with is_admin=1 and password_hash
+    const dbAdmin = db.prepare('SELECT * FROM users WHERE LOWER(email) = ? AND is_admin = 1').get(email);
+    if (dbAdmin && dbAdmin.password_hash && verifyPassword(password, dbAdmin.password_hash)) {
+      const now = new Date().toISOString();
+      const token = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+      db.prepare('INSERT INTO sessions (token_hash, user_id, device_info, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(sha256(token), dbAdmin.id, req.headers['user-agent'] || 'admin-web', expiresAt, now);
+      writeAudit(db, { actorId: dbAdmin.id, action: 'admin.login', entityType: 'admin', entityId: dbAdmin.id });
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          token,
+          admin: { id: dbAdmin.id, name: dbAdmin.name || 'Admin', email: dbAdmin.email, role: 'admin' },
+        },
+      };
+    }
+
+    if (!envEmail || !envPass) {
+      throw new HttpError(
+        503,
+        'Admin login सेट नहीं है। Render Environment में ADMIN_EMAIL और ADMIN_PASSWORD जोड़ें।',
+        'admin_not_configured'
+      );
+    }
+
+    throw new HttpError(401, 'गलत Admin ईमेल या पासवर्ड।', 'invalid_credentials');
+  }
+
+  // Only handle /api/admin/* below
+  if (!pathname.startsWith('/api/admin/')) return null;
+
+  // GET /api/admin/overview — Live KPIs, Charts & Recent Activity
+  if (method === 'GET' && pathname === '/api/admin/overview') {
+    const admin = requireAdmin(db, req);
+    const totalUsers = db.prepare("SELECT COUNT(*) AS c FROM users WHERE id != 'admin-root'").get().c;
+    const blockedUsers = db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'").get().c;
+    const activeRides = db.prepare("SELECT COUNT(*) AS c FROM rides WHERE status IN ('open', 'in_progress')").get().c;
+    const totalRides = db.prepare('SELECT COUNT(*) AS c FROM rides').get().c;
+    const totalBookings = db.prepare('SELECT COUNT(*) AS c FROM ride_bookings').get().c;
+    const completedBookings = db.prepare("SELECT COUNT(*) AS c FROM ride_bookings WHERE status = 'completed'").get().c;
+    const totalParcels = db.prepare('SELECT COUNT(*) AS c FROM parcels').get().c;
+    const pendingKyc = db.prepare("SELECT COUNT(*) AS c FROM documents WHERE status = 'pending'").get().c;
+    const verifiedDrivers = db.prepare("SELECT COUNT(DISTINCT user_id) AS c FROM documents WHERE doc_type = 'driving_license' AND status = 'verified'").get().c;
+    const openDisputes = db.prepare("SELECT COUNT(*) AS c FROM disputes WHERE status = 'open'").get().c;
+    const onlineGmv = db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE status = 'captured'").get().s;
+    const totalCommission = db.prepare("SELECT COALESCE(SUM(commission_amount), 0) AS s FROM payments WHERE status = 'captured'").get().s;
+    const bookingGmv = db.prepare("SELECT COALESCE(SUM(total_amount), 0) AS s FROM ride_bookings WHERE status != 'cancelled'").get().s;
+    const parcelGmv = db.prepare("SELECT COALESCE(SUM(total_amount), 0) AS s FROM parcels WHERE status != 'cancelled'").get().s;
+
+    const recentBookings = db.prepare(`
+      SELECT rb.id, rb.pickup_name, rb.drop_name, rb.total_amount, rb.status, rb.payment_status, rb.created_at,
+             r.name AS rider_name, d.name AS driver_name
+      FROM ride_bookings rb
+      LEFT JOIN users r ON r.id = rb.rider_id
+      LEFT JOIN users d ON d.id = rb.driver_id
+      ORDER BY rb.created_at DESC LIMIT 8
+    `).all();
+
+    const recentAudits = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 15').all();
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        admin: { id: admin.id, name: admin.name, email: admin.email },
+        metrics: {
+          totalUsers,
+          blockedUsers,
+          verifiedDrivers,
+          activeRides,
+          totalRides,
+          totalBookings,
+          completedBookings,
+          totalParcels,
+          pendingKyc,
+          openDisputes,
+          onlineGmv: Number(onlineGmv || 0),
+          totalGmv: Number(bookingGmv || 0) + Number(parcelGmv || 0),
+          totalCommission: Number(totalCommission || 0),
+        },
+        recentBookings,
+        recentAudits,
+      },
+    };
+  }
+
+  // GET /api/admin/users?q=
+  if (method === 'GET' && pathname === '/api/admin/users') {
+    requireAdmin(db, req);
+    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+    const rows = q
+      ? db.prepare(`
+          SELECT id, name, phone, email, gender, auth_provider, role_flags, is_admin, status, rating_avg, wallet_balance, created_at
+          FROM users
+          WHERE id != 'admin-root' AND (LOWER(COALESCE(name,'')) LIKE ? OR LOWER(COALESCE(phone,'')) LIKE ? OR LOWER(COALESCE(email,'')) LIKE ?)
+          ORDER BY created_at DESC LIMIT 200
+        `).all(`%${q}%`, `%${q}%`, `%${q}%`)
+      : db.prepare(`
+          SELECT id, name, phone, email, gender, auth_provider, role_flags, is_admin, status, rating_avg, wallet_balance, created_at
+          FROM users WHERE id != 'admin-root' ORDER BY created_at DESC LIMIT 200
+        `).all();
+
+    const docCountStmt = db.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN status = \'verified\' THEN 1 ELSE 0 END) AS verified FROM documents WHERE user_id = ?');
+    const vehCountStmt = db.prepare('SELECT COUNT(*) AS c FROM vehicles WHERE owner_id = ?');
+    const bankStmt = db.prepare('SELECT bank_name, upi_id FROM bank_accounts WHERE user_id = ?');
+
+    const users = rows.map((u) => {
+      const dc = docCountStmt.get(u.id);
+      const vc = vehCountStmt.get(u.id);
+      const bk = bankStmt.get(u.id);
+      return {
+        ...u,
+        phone: String(u.phone || '').startsWith('pending:') ? '—' : u.phone,
+        docsTotal: dc?.total || 0,
+        docsVerified: dc?.verified || 0,
+        vehiclesCount: vc?.c || 0,
+        bankName: bk?.bank_name || null,
+        upiId: bk?.upi_id || null,
+      };
+    });
+    return { status: 200, payload: { ok: true, users } };
+  }
+
+  // POST /api/admin/users/:id/status — Block / Unblock user
+  const userStatusMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
+  if (method === 'POST' && userStatusMatch) {
+    const admin = requireAdmin(db, req);
+    const targetId = userStatusMatch[1];
+    const nextStatus = body.status === 'blocked' ? 'blocked' : 'active';
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    if (!target) throw new HttpError(404, 'यूज़र नहीं मिला।', 'user_not_found');
+
+    const now = new Date().toISOString();
+    db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, now, targetId);
+    if (nextStatus === 'blocked') {
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
+    }
+    writeAudit(db, {
+      actorId: admin.id,
+      action: `user.${nextStatus}`,
+      entityType: 'user',
+      entityId: targetId,
+      oldValue: { status: target.status },
+      newValue: { status: nextStatus },
+    });
+    return { status: 200, payload: { ok: true, id: targetId, status: nextStatus } };
+  }
+
+  // GET /api/admin/kyc?status=
+  if (method === 'GET' && pathname === '/api/admin/kyc') {
+    requireAdmin(db, req);
+    const statusFilter = String(url.searchParams.get('status') || '').trim();
+    const rows = statusFilter && ['pending', 'verified', 'rejected'].includes(statusFilter)
+      ? db.prepare(`
+          SELECT d.*, u.name AS user_name, u.phone AS user_phone, u.email AS user_email
+          FROM documents d
+          LEFT JOIN users u ON u.id = d.user_id
+          WHERE d.status = ?
+          ORDER BY d.created_at DESC LIMIT 200
+        `).all(statusFilter)
+      : db.prepare(`
+          SELECT d.*, u.name AS user_name, u.phone AS user_phone, u.email AS user_email
+          FROM documents d
+          LEFT JOIN users u ON u.id = d.user_id
+          ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, d.created_at DESC LIMIT 200
+        `).all();
+    return { status: 200, payload: { ok: true, documents: rows } };
+  }
+
+  // POST /api/admin/kyc/:docId/review — Verify or Reject uploaded KYC document
+  const kycReviewMatch = pathname.match(/^\/api\/admin\/kyc\/([^/]+)\/review$/);
+  if (method === 'POST' && kycReviewMatch) {
+    const admin = requireAdmin(db, req);
+    const docId = kycReviewMatch[1];
+    const nextStatus = body.status === 'verified' ? 'verified' : body.status === 'rejected' ? 'rejected' : null;
+    if (!nextStatus) throw new HttpError(400, 'status "verified" या "rejected" होना चाहिए।', 'invalid_status');
+    const note = String(body.note || '').trim().slice(0, 300);
+
+    const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+    if (!doc) throw new HttpError(404, 'दस्तावेज़ नहीं मिला।', 'document_not_found');
+
+    const now = new Date().toISOString();
+    runTransaction(db, () => {
+      db.prepare('UPDATE documents SET status = ?, reviewer_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
+        .run(nextStatus, note || null, admin.id, now, docId);
+      createNotification(db, {
+        userId: doc.user_id,
+        type: 'kyc_update',
+        title: nextStatus === 'verified' ? 'KYC दस्तावेज़ सत्यापित! ✅' : 'KYC दस्तावेज़ अस्वीकृत ❌',
+        body: nextStatus === 'verified'
+          ? `आपका ${doc.doc_type} सफलतापूर्वक सत्यापित हो गया है।`
+          : `आपका ${doc.doc_type} अस्वीकृत हुआ। कारण: ${note || 'कृपया साफ़ फ़ोटो दोबारा अपलोड करें।'}`,
+        data: { docId, docType: doc.doc_type, status: nextStatus },
+      });
+      writeAudit(db, {
+        actorId: admin.id,
+        action: `kyc.${nextStatus}`,
+        entityType: 'document',
+        entityId: docId,
+        newValue: { status: nextStatus, note },
+      });
+    });
+
+    return { status: 200, payload: { ok: true, id: docId, status: nextStatus } };
+  }
+
+  // GET /api/admin/rides
+  if (method === 'GET' && pathname === '/api/admin/rides') {
+    requireAdmin(db, req);
+    const rides = db.prepare(`
+      SELECT r.*, u.name AS driver_name, u.phone AS driver_phone
+      FROM rides r
+      LEFT JOIN users u ON u.id = r.driver_id
+      ORDER BY r.created_at DESC LIMIT 200
+    `).all();
+    return { status: 200, payload: { ok: true, rides } };
+  }
+
+  // POST /api/admin/rides/:id/status
+  const rideStatusMatch = pathname.match(/^\/api\/admin\/rides\/([^/]+)\/status$/);
+  if (method === 'POST' && rideStatusMatch) {
+    const admin = requireAdmin(db, req);
+    const rideId = rideStatusMatch[1];
+    const nextStatus = ['open', 'cancelled', 'completed'].includes(body.status) ? body.status : null;
+    if (!nextStatus) throw new HttpError(400, 'अमान्य स्थिति।', 'invalid_status');
+    db.prepare('UPDATE rides SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, new Date().toISOString(), rideId);
+    writeAudit(db, { actorId: admin.id, action: `ride.${nextStatus}`, entityType: 'ride', entityId: rideId });
+    return { status: 200, payload: { ok: true, id: rideId, status: nextStatus } };
+  }
+
+  // GET /api/admin/bookings
+  if (method === 'GET' && pathname === '/api/admin/bookings') {
+    requireAdmin(db, req);
+    const bookings = db.prepare(`
+      SELECT rb.id, rb.ride_id, rb.pickup_name, rb.drop_name, rb.seats_requested,
+             rb.total_amount, rb.commission_amount, rb.provider_earning,
+             rb.status, rb.payment_status, rb.created_at,
+             r.name AS rider_name, r.phone AS rider_phone,
+             d.name AS driver_name, d.phone AS driver_phone
+      FROM ride_bookings rb
+      LEFT JOIN users r ON r.id = rb.rider_id
+      LEFT JOIN users d ON d.id = rb.driver_id
+      ORDER BY rb.created_at DESC LIMIT 200
+    `).all();
+    return { status: 200, payload: { ok: true, bookings } };
+  }
+
+  // GET /api/admin/parcels
+  if (method === 'GET' && pathname === '/api/admin/parcels') {
+    requireAdmin(db, req);
+    const parcels = db.prepare(`
+      SELECT p.id, p.pickup_name, p.drop_name, p.parcel_type, p.size, p.weight_kg,
+             p.is_fragile, p.total_amount, p.commission_amount, p.provider_earning,
+             p.status, p.payment_status, p.receiver_name, p.receiver_phone, p.created_at,
+             s.name AS sender_name, c.name AS carrier_name
+      FROM parcels p
+      LEFT JOIN users s ON s.id = p.sender_id
+      LEFT JOIN users c ON c.id = p.carrier_id
+      ORDER BY p.created_at DESC LIMIT 200
+    `).all();
+    return { status: 200, payload: { ok: true, parcels } };
+  }
+
+  // GET /api/admin/payments
+  if (method === 'GET' && pathname === '/api/admin/payments') {
+    requireAdmin(db, req);
+    const payments = db.prepare(`
+      SELECT p.*, u1.name AS payer_name, u2.name AS payee_name
+      FROM payments p
+      LEFT JOIN users u1 ON u1.id = p.payer_id
+      LEFT JOIN users u2 ON u2.id = p.payee_id
+      ORDER BY p.created_at DESC LIMIT 200
+    `).all();
+    const payouts = db.prepare(`
+      SELECT wl.*, u.name AS user_name, u.phone AS user_phone
+      FROM wallet_ledger wl
+      LEFT JOIN users u ON u.id = wl.user_id
+      WHERE wl.category = 'payout'
+      ORDER BY wl.created_at DESC LIMIT 100
+    `).all();
+    return { status: 200, payload: { ok: true, payments, payouts } };
+  }
+
+  // GET /api/admin/disputes
+  if (method === 'GET' && pathname === '/api/admin/disputes') {
+    requireAdmin(db, req);
+    const disputes = db.prepare(`
+      SELECT d.*, u.name AS user_name, u.phone AS user_phone
+      FROM disputes d
+      LEFT JOIN users u ON u.id = d.raised_by
+      ORDER BY CASE d.status WHEN 'open' THEN 0 WHEN 'in_review' THEN 1 ELSE 2 END, d.created_at DESC LIMIT 200
+    `).all();
+    return { status: 200, payload: { ok: true, disputes } };
+  }
+
+  // POST /api/admin/disputes/:id/resolve
+  const disputeMatch = pathname.match(/^\/api\/admin\/disputes\/([^/]+)\/resolve$/);
+  if (method === 'POST' && disputeMatch) {
+    const admin = requireAdmin(db, req);
+    const id = disputeMatch[1];
+    const nextStatus = ['in_review', 'resolved', 'closed'].includes(body.status) ? body.status : 'resolved';
+    const note = String(body.resolutionNote || '').trim().slice(0, 500);
+    const d = db.prepare('SELECT * FROM disputes WHERE id = ?').get(id);
+    if (!d) throw new HttpError(404, 'शिकायत नहीं मिली।', 'dispute_not_found');
+
+    const now = new Date().toISOString();
+    db.prepare('UPDATE disputes SET status = ?, resolution_note = ?, resolved_by = ?, updated_at = ? WHERE id = ?')
+      .run(nextStatus, note || null, admin.id, now, id);
+    createNotification(db, {
+      userId: d.raised_by,
+      type: 'dispute_update',
+      title: `शिकायत अपडेट (${nextStatus === 'resolved' ? 'हल हुई ✅' : 'समीक्षा में'})`,
+      body: note || 'हमारी टीम ने आपकी शिकायत पर कार्रवाई की है।',
+      data: { disputeId: id, status: nextStatus },
+    });
+    writeAudit(db, { actorId: admin.id, action: `dispute.${nextStatus}`, entityType: 'dispute', entityId: id, newValue: { note } });
+    return { status: 200, payload: { ok: true, id, status: nextStatus } };
+  }
+
+  // POST /api/admin/broadcast — Send instant notification to ALL ChaloGo users
+  if (method === 'POST' && pathname === '/api/admin/broadcast') {
+    const admin = requireAdmin(db, req);
+    const title = String(body.title || '').trim().slice(0, 120);
+    const message = String(body.body || '').trim().slice(0, 400);
+    if (!title || !message) {
+      throw new HttpError(400, 'कृपया सूचना का शीर्षक और संदेश दोनों लिखें।', 'missing_fields');
+    }
+    const notif = createNotification(db, {
+      userId: '*',
+      type: 'announcement',
+      title,
+      body: message,
+      data: { fromAdmin: true },
+    });
+    writeAudit(db, { actorId: admin.id, action: 'admin.broadcast', entityType: 'notification', entityId: notif.id, newValue: { title, body: message } });
+    return { status: 201, payload: { ok: true, notification: notif } };
+  }
+
+  // GET /api/admin/settings — Live Fare Rules & Service Status
+  if (method === 'GET' && pathname === '/api/admin/settings') {
+    requireAdmin(db, req);
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        fare: {
+          version: config.fare.version,
+          commissionRate: config.fare.commissionRate,
+          gstRate: config.fare.gstRate,
+          gatewayFeeRate: config.fare.gatewayFeeRate,
+          ride: config.fare.ride,
+          parcel: config.fare.parcel,
+        },
+        service: {
+          authMode: config.authMode,
+          paymentMode: config.paymentMode,
+          broadcastNewRides: config.broadcastNewRides,
+          googleMapsConfigured: Boolean(config.googleMapsApiKey),
+          razorpayConfigured: Boolean(config.razorpay.keyId && config.razorpay.keySecret),
+        },
+      },
+    };
+  }
+
+  // POST /api/admin/settings — Update Fare Rates & Commission live (persisted in SQLite!)
+  if (method === 'POST' && pathname === '/api/admin/settings') {
+    const admin = requireAdmin(db, req);
+    const now = new Date().toISOString();
+
+    if (body.commissionRate !== undefined) {
+      const rate = Number(body.commissionRate);
+      if (Number.isFinite(rate) && rate >= 0 && rate <= 0.5) {
+        config.fare.commissionRate = rate;
+      }
+    }
+    if (body.ride && typeof body.ride === 'object') {
+      if (Number.isFinite(Number(body.ride.baseFare))) config.fare.ride.baseFare = Number(body.ride.baseFare);
+      if (body.ride.perKmByVehicle && typeof body.ride.perKmByVehicle === 'object') {
+        for (const [k, v] of Object.entries(body.ride.perKmByVehicle)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n > 0 && n <= 100) config.fare.ride.perKmByVehicle[k] = n;
+        }
+      }
+    }
+    if (body.parcel && typeof body.parcel === 'object') {
+      if (Number.isFinite(Number(body.parcel.baseFare))) config.fare.parcel.baseFare = Number(body.parcel.baseFare);
+      if (Number.isFinite(Number(body.parcel.perKm))) config.fare.parcel.perKm = Number(body.parcel.perKm);
+      if (Number.isFinite(Number(body.parcel.fragileAddon))) config.fare.parcel.fragileAddon = Number(body.parcel.fragileAddon);
+    }
+
+    runTransaction(db, () => {
+      db.prepare("UPDATE fare_rules SET is_active = 0 WHERE service_type IN ('ride', 'parcel')").run();
+      db.prepare(`
+        INSERT INTO fare_rules (id, service_type, version, commission_rate, gst_rate, gateway_fee_rate, rules_json, is_active, created_at)
+        VALUES (?, 'ride', ?, ?, ?, ?, ?, 1, ?)
+      `).run(crypto.randomUUID(), config.fare.version, config.fare.commissionRate, config.fare.gstRate, config.fare.gatewayFeeRate || 0, JSON.stringify(config.fare.ride), now);
+      db.prepare(`
+        INSERT INTO fare_rules (id, service_type, version, commission_rate, gst_rate, gateway_fee_rate, rules_json, is_active, created_at)
+        VALUES (?, 'parcel', ?, ?, ?, ?, ?, 1, ?)
+      `).run(crypto.randomUUID(), config.fare.version, config.fare.commissionRate, config.fare.gstRate, config.fare.gatewayFeeRate || 0, JSON.stringify(config.fare.parcel), now);
+      writeAudit(db, { actorId: admin.id, action: 'admin.fare_updated', entityType: 'fare_rules', entityId: 'global', newValue: config.fare });
+    });
+
+    return { status: 200, payload: { ok: true, fare: config.fare, message: 'किराया दरें सफलतापूर्वक अपडेट हो गईं!' } };
+  }
+
+  return null;
+}
+
+module.exports = { handleAdminRoutes, applyStoredFareRules };

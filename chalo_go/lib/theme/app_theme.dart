@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Exact design tokens extracted from the ChaloGo Figma file (`hVv0c3P0uMQ8pzOTZd3T3W`).
 class AppTheme {

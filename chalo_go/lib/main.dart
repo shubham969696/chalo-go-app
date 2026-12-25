@@ -1,5 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/profile_setup_screen.dart';

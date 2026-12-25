@@ -137,7 +137,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final res = await http
         .post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 6));
+        .timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || data['ok'] == false) {
       throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
@@ -148,7 +148,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> _put(String path, Map<String, dynamic> body) async {
     final res = await http
         .put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 6));
+        .timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || data['ok'] == false) {
       throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
@@ -159,7 +159,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> _get(String path) async {
     final res = await http
         .get(Uri.parse('$baseUrl$path'), headers: _headers)
-        .timeout(const Duration(seconds: 6));
+        .timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || data['ok'] == false) {
       throw Exception((data['error'] as Map?)?['message'] ?? 'Request failed');
@@ -169,7 +169,7 @@ class ApiService extends ChangeNotifier {
 
   Future<Map<String, dynamic>> checkServerHealth() async {
     final uri = Uri.parse('$baseUrl/api/health');
-    final res = await http.get(uri).timeout(const Duration(seconds: 6));
+    final res = await http.get(uri).timeout(const Duration(seconds: 30));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode < 200 || res.statusCode >= 300 || data['ok'] != true) {
       throw Exception('Health check failed');
@@ -515,6 +515,38 @@ class ApiService extends ChangeNotifier {
     final h = sin(dLat / 2) * sin(dLat / 2) +
         cos(a.lat * pi / 180) * cos(b.lat * pi / 180) * sin(dLng / 2) * sin(dLng / 2);
     return max(2.0, 2 * r * asin(sqrt(h)) * 1.28);
+  }
+
+  /// Dynamic itemized fare quote from live backend `POST /api/fares/quote`.
+  Future<FareBreakdown> fetchFareQuote({
+    required String serviceType, // 'ride' | 'parcel'
+    required double distanceKm,
+    String vehicleType = 'car',
+    int seats = 1,
+    double detourKm = 0,
+    String size = 'small',
+    double weightKg = 1.0,
+    bool isFragile = false,
+  }) async {
+    final data = await _post('/api/fares/quote', {
+      'serviceType': serviceType,
+      'distanceKm': max(1.0, distanceKm),
+      'detourKm': detourKm,
+      'vehicleType': vehicleType,
+      'seats': seats,
+      'size': size,
+      'weightKg': weightKg,
+      'isFragile': isFragile,
+    });
+    return FareBreakdown.fromJson((data['quote'] as Map).cast<String, dynamic>());
+  }
+
+  /// Lists all currently open rides for availability display.
+  Future<List<RideModel>> fetchOpenRides() async {
+    final data = await _get('/api/rides');
+    return ((data['rides'] as List?) ?? [])
+        .map((e) => RideModel.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
   }
 
   // ---------- RIDES ----------

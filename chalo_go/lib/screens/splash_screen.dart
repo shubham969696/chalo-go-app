@@ -1,6 +1,6 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Smooth 60fps animated motion intro with built-in **`शुरू करें →`** CTA button.
 /// Replaces the redundant second Welcome screen completely!

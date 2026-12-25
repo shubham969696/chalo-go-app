@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
@@ -8,10 +8,10 @@ import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 import '../widgets/place_search_field.dart';
 import 'deliver_parcel_screen.dart';
-import 'find_ride_screen.dart';
 import 'live_map_screen.dart';
 import 'notifications_screen.dart';
 import 'offer_ride_screen.dart';
+import 'ride_booking_screen.dart';
 import 'send_parcel_screen.dart';
 
 /// Liquid Glass Home Screen with a single-page top Mode Switch:
@@ -534,12 +534,18 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
               const SizedBox(height: 12),
               FigmaPrimaryButton(
-                label: s.isHi ? 'राइड खोजें' : 'Find Ride',
+                label: s.isHi ? 'राइड खोजें (Book Ride)' : 'Book Ride',
                 backgroundColor: const Color(0xFF006BD6),
                 foregroundColor: Colors.white,
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => FindRideScreen(api: widget.api)),
+                  MaterialPageRoute(
+                    builder: (_) => RideBookingScreen(
+                      api: widget.api,
+                      initialPickup: _from,
+                      initialDrop: _to,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -578,7 +584,16 @@ class _HomeScreenState extends State<HomeScreen> {
               child: LiquidGlassCard(
                 radius: 20,
                 opacity: 0.72,
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FindRideScreen(api: widget.api))),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RideBookingScreen(
+                      api: widget.api,
+                      initialPickup: _from,
+                      initialDrop: _to,
+                    ),
+                  ),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

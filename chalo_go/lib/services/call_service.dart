@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../screens/in_app_call_screen.dart';
 import 'api_service.dart';
 import 'notification_service.dart';

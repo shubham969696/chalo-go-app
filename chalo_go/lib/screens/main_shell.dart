@@ -1,5 +1,5 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../services/call_service.dart';

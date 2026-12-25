@@ -370,13 +370,23 @@ function updateBadges(m) {
 }
 
 async function renderOverview(el) {
-  const data = await api('/api/admin/overview');
+  const [data, health] = await Promise.all([
+    api('/api/admin/overview'),
+    fetch('/api/health').then(r => r.json()).catch(() => ({})),
+  ]);
   const m = data.metrics;
+  const sb = health.supabaseBackup || {};
   updateBadges(m);
+  const bannerHtml = sb.configured
+    ? `<div class="card" style="background:#ecfdf5;border:1px solid #86efac;color:#166534;">
+         <b>✅ Supabase स्थायी क्लाउड बैकअप चालू है!</b> बकेट: <code>${esc(sb.bucket)}</code> · स्थिति: <b>${esc(sb.restoreStatus)}</b>
+         ${sb.lastBackupAt ? ` · आखिरी सेव: <b>${fmtDate(sb.lastBackupAt)}</b>` : ' · अगले बदलाव पर ऑटो-सेव होगा'}
+       </div>`
+    : `<div class="card" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;">
+         <b>⚠️ स्टोरेज सूचना:</b> Render Environment में <code>SUPABASE_URL</code> और <code>SUPABASE_SERVICE_ROLE_KEY</code> जुड़ते ही सभी यूज़र्स का डेटा Supabase में हमेशा के लिए सेव हो जाएगा।
+       </div>`;
   el.innerHTML = `
-    <div class="card" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;">
-      <b>⚠️ स्टोरेज सूचना:</b> अभी Render Free Plan का अस्थायी स्टोरेज (<code>/tmp/chalo_go.sqlite</code>) चल रहा है। हर नए deploy या restart पर पुराना डेटा रीसेट हो जाता है। स्थायी (Permanent) डेटा सेव रखने के लिए <b>Supabase / Turso</b> या <b>Render Starter Disk</b> जोड़ें।
-    </div>
+    ${bannerHtml}
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">कुल यूज़र्स</div><div class="kpi-val">${m.totalUsers}</div><div class="kpi-sub">${m.verifiedDrivers} सत्यापित ड्राइवर</div></div>
       <div class="kpi"><div class="kpi-label">सक्रिय राइड्स</div><div class="kpi-val">${m.activeRides}</div><div class="kpi-sub">कुल ${m.totalRides} पोस्ट</div></div>

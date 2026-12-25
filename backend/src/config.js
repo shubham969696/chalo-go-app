@@ -119,6 +119,14 @@ module.exports = {
     password: process.env.ADMIN_PASSWORD || '',
   },
 
+  // Permanent Cloud Persistence via Private Supabase Storage Bucket (survives Render restarts/deploys!)
+  supabase: {
+    url: (process.env.SUPABASE_URL || '').replace(/\/+$/, ''),
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    bucket: process.env.SUPABASE_DB_BUCKET || 'chalogo-db',
+    objectPath: process.env.SUPABASE_DB_OBJECT || 'chalo_go.sqlite',
+  },
+
   // Prohibited parcel items (PDF Section 6 & 13)
   prohibitedItems: [
     'weapons_explosives',

@@ -19,6 +19,7 @@ const { handleChatRoutes } = require('./routes/chat');
 const { handleCallRoutes } = require('./routes/calls');
 const { handleAdminRoutes, applyStoredFareRules } = require('./routes/admin');
 const { getEmailOtpProvider } = require('./utils/mailer');
+const supabaseSync = require('./utils/supabase_sync');
 
 async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, rawBody = '' }) {
   const url = new URL(urlPath || '/', `http://${headers.host || 'localhost'}`);
@@ -58,6 +59,8 @@ async function dispatchRequest(db, { method, urlPath, headers = {}, body = {}, r
         broadcastNewRides: Boolean(config.broadcastNewRides),
         emailOtpConfigured: getEmailOtpProvider() !== 'none',
         emailOtpProvider: getEmailOtpProvider(),
+        supabaseBackupConfigured: supabaseSync.isConfigured(),
+        supabaseBackup: supabaseSync.getStatus(),
         fareVersion: config.fare.version,
         timestamp: new Date().toISOString(),
       },
@@ -152,6 +155,13 @@ function createAppServer(customDb = null) {
         body,
         rawBody,
       });
+      // Automatically persist every successful write to permanent Supabase Storage!
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && result.status < 400) {
+        const p = (req.url || '/').split('?')[0];
+        if (!p.startsWith('/api/fares/quote') && !p.startsWith('/api/maps/') && !p.startsWith('/api/calls/')) {
+          supabaseSync.scheduleBackup(db, 1500);
+        }
+      }
       sendJson(res, result.status, result.payload, config.corsOrigin);
     } catch (err) {
       if (err instanceof HttpError) {
@@ -171,24 +181,39 @@ function createAppServer(customDb = null) {
 }
 
 if (require.main === module) {
-  const server = createAppServer();
-  server.listen(config.port, config.host, () => {
-    console.log(`✅ Chalo Go API running at http://${config.host}:${config.port} (${config.nodeEnv})`);
-    console.log(`   Database: ${config.dbPath}`);
-    console.log(`   Auth Mode: ${config.authMode} (Dev OTP exposed: ${config.exposeDevOtp})`);
-    console.log(`   Payment Mode: ${config.paymentMode} (Razorpay ready: ${Boolean(config.razorpay.keyId && config.razorpay.keySecret)})`);
-  });
+  (async () => {
+    // 1. Restore latest permanent SQLite snapshot from Supabase BEFORE opening the DB!
+    await supabaseSync.restoreDatabaseFromSupabase(config.dbPath);
 
-  // Graceful shutdown for Render.com zero-downtime deploys
-  const shutdown = (signal) => {
-    console.log(`\n${signal} received — shutting down Chalo Go API gracefully...`);
-    server.close(() => {
-      process.exit(0);
+    const db = getDb();
+    const server = createAppServer(db);
+    server.listen(config.port, config.host, () => {
+      console.log(`✅ Chalo Go API running at http://${config.host}:${config.port} (${config.nodeEnv})`);
+      console.log(`   Database: ${config.dbPath}`);
+      console.log(`   Supabase Cloud Backup: ${supabaseSync.isConfigured() ? 'ACTIVE' : 'NOT CONFIGURED'} (${supabaseSync.getStatus().restoreStatus})`);
+      console.log(`   Auth Mode: ${config.authMode} (Dev OTP exposed: ${config.exposeDevOtp})`);
+      console.log(`   Payment Mode: ${config.paymentMode} (Razorpay ready: ${Boolean(config.razorpay.keyId && config.razorpay.keySecret)})`);
     });
-    setTimeout(() => process.exit(1), 8000).unref();
-  };
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+
+    // Periodic safety backup every 3 minutes while running
+    if (supabaseSync.isConfigured()) {
+      setInterval(() => supabaseSync.backupDatabaseToSupabase(db), 3 * 60 * 1000).unref();
+    }
+
+    // Graceful shutdown: flush final SQLite snapshot to Supabase before Render exits!
+    const shutdown = async (signal) => {
+      console.log(`\n${signal} received — flushing DB to Supabase & shutting down gracefully...`);
+      try {
+        await supabaseSync.flushBackupNow(db);
+      } catch (_) {}
+      server.close(() => {
+        process.exit(0);
+      });
+      setTimeout(() => process.exit(1), 8000).unref();
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
+  })();
 }
 
 module.exports = { createAppServer, dispatchRequest };

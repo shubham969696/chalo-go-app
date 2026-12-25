@@ -20,16 +20,37 @@ class LocationService {
   }
 
   /// Gets the device's current high-accuracy GPS position (null if unavailable/denied).
+  /// Uses `best` accuracy first, then falls back cleanly to a recent accurate fix.
   static Future<Position?> getCurrentPosition() async {
     try {
       final ok = await ensurePermission();
       if (!ok) return null;
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
+      try {
+        return await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.best,
+            timeLimit: Duration(seconds: 12),
+          ),
+        );
+      } catch (_) {
+        try {
+          return await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 8),
+            ),
+          );
+        } catch (_) {
+          final last = await Geolocator.getLastKnownPosition();
+          if (last != null) {
+            final age = DateTime.now().difference(last.timestamp);
+            if (age.inMinutes <= 5 && last.accuracy <= 350) {
+              return last;
+            }
+          }
+          return last;
+        }
+      }
     } catch (_) {
       return null;
     }

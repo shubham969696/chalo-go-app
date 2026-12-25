@@ -211,6 +211,49 @@ class NotificationService {
     } catch (_) {}
   }
 
+  static Future<bool> deleteOne(ApiService api, String id) async {
+    if (api.demoMode || api.token == null) return true;
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('${api.baseUrl}/api/notifications/$id'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${api.token}',
+            },
+          )
+          .timeout(const Duration(seconds: 7));
+      return res.statusCode < 400;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> clearAll(ApiService api) async {
+    if (api.demoMode || api.token == null) {
+      unreadCount.value = 0;
+      return true;
+    }
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('${api.baseUrl}/api/notifications'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${api.token}',
+            },
+          )
+          .timeout(const Duration(seconds: 7));
+      if (res.statusCode < 400) {
+        unreadCount.value = 0;
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> checkNow(ApiService api) async {
     final items = await fetchAll(api);
     if (items.isEmpty) return;

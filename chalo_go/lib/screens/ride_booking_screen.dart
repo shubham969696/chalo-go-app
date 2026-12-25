@@ -1763,7 +1763,48 @@ class _StandalonePlacePicker extends StatefulWidget {
 }
 
 class _StandalonePlacePickerState extends State<_StandalonePlacePicker> {
+  final MapController _mapCtrl = MapController();
   SelectedPlace? _temp;
+  LatLng _center = const LatLng(26.8467, 80.9462);
+  bool _resolving = false;
+  DateTime _lastMoveRev = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.biasLat != null && widget.biasLng != null) {
+      _center = LatLng(widget.biasLat!, widget.biasLng!);
+    }
+    _resolveCenter(_center);
+  }
+
+  Future<void> _resolveCenter(LatLng target) async {
+    setState(() => _resolving = true);
+    final p = await PlacesService.reverseGeocode(widget.api, target.latitude, target.longitude);
+    if (!mounted) return;
+    setState(() {
+      _temp = p;
+      _resolving = false;
+    });
+  }
+
+  Future<void> _goToGps() async {
+    setState(() => _resolving = true);
+    final p = await PlacesService.detectCurrentPlace(widget.api);
+    if (!mounted) return;
+    if (p != null) {
+      setState(() {
+        _center = p.latLng;
+        _temp = p;
+        _resolving = false;
+      });
+      try {
+        _mapCtrl.move(p.latLng, 16);
+      } catch (_) {}
+    } else {
+      setState(() => _resolving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1775,42 +1816,146 @@ class _StandalonePlacePickerState extends State<_StandalonePlacePicker> {
         elevation: 0,
         title: Text(widget.title, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900)),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            PlaceSearchField(
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: PlaceSearchField(
               api: widget.api,
               label: widget.title,
               placeholder: widget.placeholder,
               icon: Icons.search_rounded,
               value: _temp,
               showGpsButton: true,
-              biasLat: widget.biasLat,
-              biasLng: widget.biasLng,
-              onDetectGps: () async {
-                final p = await PlacesService.detectCurrentPlace(widget.api);
-                if (p != null && context.mounted) Navigator.pop(context, p);
-              },
+              biasLat: widget.biasLat ?? _center.latitude,
+              biasLng: widget.biasLng ?? _center.longitude,
+              onDetectGps: _goToGps,
               onSelected: (p) {
-                setState(() => _temp = p);
+                setState(() {
+                  _temp = p;
+                  _center = p.latLng;
+                });
                 Navigator.pop(context, p);
               },
             ),
-            const SizedBox(height: 12),
-            ListTile(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFFD6E6FA)),
-              ),
-              tileColor: Colors.white,
-              leading: const Icon(Icons.map_rounded, color: Color(0xFF006BD6)),
-              title: const Text('मैप पर टैप करके लोकेशन चुनें', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-              trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF006BD6)),
-              onTap: widget.onSelectOnMap,
+          ),
+          // LIVE MAP FILLING ALL SPACE BELOW SEARCH — zero blank empty screen!
+          Expanded(
+            child: Stack(
+              children: [
+                FlutterMap(
+                  mapController: _mapCtrl,
+                  options: MapOptions(
+                    initialCenter: _center,
+                    initialZoom: 15,
+                    onPositionChanged: (pos, hasGesture) {
+                      if (hasGesture) {
+                        _center = pos.center;
+                        final now = DateTime.now();
+                        if (now.difference(_lastMoveRev).inMilliseconds > 650) {
+                          _lastMoveRev = now;
+                          _resolveCenter(_center);
+                        }
+                      }
+                    },
+                    onTap: (_, latLng) {
+                      _center = latLng;
+                      try {
+                        _mapCtrl.move(latLng, 16);
+                      } catch (_) {}
+                      _resolveCenter(latLng);
+                    },
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                      userAgentPackageName: 'com.chalogo.app',
+                      fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      maxNativeZoom: 18,
+                    ),
+                  ],
+                ),
+                // Center fixed pin marker
+                const IgnorePointer(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: 34),
+                      child: Icon(Icons.location_on_rounded, size: 44, color: Color(0xFFE53935)),
+                    ),
+                  ),
+                ),
+                // Floating GPS re-center button
+                Positioned(
+                  right: 14,
+                  bottom: 112,
+                  child: FloatingActionButton.small(
+                    heroTag: 'picker_gps_btn',
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0052CC),
+                    onPressed: _goToGps,
+                    child: const Icon(Icons.my_location_rounded),
+                  ),
+                ),
+                // Bottom confirm bar
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 14,
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.pin_drop_rounded, color: Color(0xFF0052CC), size: 22),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _resolving ? 'लोकेशन पहचानी जा रही है...' : (_temp?.name ?? 'मैप हिलाएँ या टैप करें'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Color(0xFF0C1E33)),
+                              ),
+                              Text(
+                                _temp?.address ?? '${_center.latitude.toStringAsFixed(4)}, ${_center.longitude.toStringAsFixed(4)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, color: Color(0xFF5E718A)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: _temp == null ? null : () => Navigator.pop(context, _temp),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0052CC),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('चुनें', style: TextStyle(fontWeight: FontWeight.w900)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

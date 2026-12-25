@@ -66,6 +66,24 @@ function ensureRootAdminSession(db, email, deviceInfo = 'admin-web') {
 }
 
 async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
+  // GET /api/fares/config — Public live fare config endpoint synced with Admin Panel settings
+  if (method === 'GET' && pathname === '/api/fares/config') {
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        fare: {
+          version: config.fare.version,
+          commissionRate: config.fare.commissionRate,
+          gstRate: config.fare.gstRate,
+          gatewayFeeRate: config.fare.gatewayFeeRate,
+          ride: config.fare.ride,
+          parcel: config.fare.parcel,
+        },
+      },
+    };
+  }
+
   // GET /api/home/banners — Public endpoint used by ChaloGo app Home Page
   if (method === 'GET' && pathname === '/api/home/banners') {
     const banners = db.prepare(`
@@ -458,6 +476,16 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     });
     writeAudit(db, { actorId: admin.id, action: 'admin.broadcast', entityType: 'notification', entityId: notif.id, newValue: { title, body: message, hasImage: Boolean(imageUrl) } });
     return { status: 201, payload: { ok: true, notification: notif } };
+  }
+
+  // DELETE /api/admin/broadcasts/:id — Permanently delete a broadcast notification from Admin & all users
+  const bcDeleteMatch = pathname.match(/^\/api\/admin\/broadcasts\/([^/]+)$/);
+  if (method === 'DELETE' && bcDeleteMatch) {
+    const admin = requireAdmin(db, req);
+    const id = bcDeleteMatch[1];
+    db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?').run(id, '*');
+    writeAudit(db, { actorId: admin.id, action: 'admin.broadcast_deleted', entityType: 'notification', entityId: id });
+    return { status: 200, payload: { ok: true, deleted: id } };
   }
 
   // GET /api/admin/banners — List all Home Page banners

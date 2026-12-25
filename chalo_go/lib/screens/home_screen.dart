@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
@@ -65,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    widget.api.fetchLiveFareConfig();
     _detectGps();
     _loadBanners();
     _bannerTimer = Timer.periodic(const Duration(seconds: 4), (_) {
@@ -174,79 +177,187 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openLocationSheet(bool isFrom) async {
+    LatLng mapCenter = (isFrom ? _from?.latLng : (_to?.latLng ?? _from?.latLng)) ??
+        const LatLng(26.8467, 80.9462);
+    SelectedPlace? previewPlace = isFrom ? _from : _to;
+    bool resolvingMap = false;
+    final sheetMapCtrl = MapController();
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.of(ctx).viewInsets.bottom + 14),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF6FAFF),
-            borderRadius: BorderRadius.circular(26),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF003B8E).withValues(alpha: 0.16),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.black12,
-                    borderRadius: BorderRadius.circular(4),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          Future<void> resolveOnMap(LatLng pt) async {
+            setSheetState(() {
+              mapCenter = pt;
+              resolvingMap = true;
+            });
+            final p = await PlacesService.reverseGeocode(widget.api, pt.latitude, pt.longitude);
+            if (!ctx.mounted) return;
+            setSheetState(() {
+              previewPlace = p;
+              resolvingMap = false;
+            });
+          }
+
+          return SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.80,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6FAFF),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF003B8E).withValues(alpha: 0.16),
+                    blurRadius: 24,
+                    offset: const Offset(0, -6),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                isFrom ? 'पिकअप स्थान चुनें (From)' : 'कहाँ जाना है? (To)',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppTheme.textDark),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.black12,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    isFrom ? 'पिकअप स्थान चुनें (From)' : 'कहाँ जाना है? (To)',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppTheme.textDark),
+                  ),
+                  const SizedBox(height: 10),
+                  PlaceSearchField(
+                    api: widget.api,
+                    label: isFrom ? 'From' : 'To',
+                    placeholder: isFrom ? 'शहर, जगह या GPS' : 'जगह का नाम या 6-अंक PIN खोजें',
+                    icon: isFrom ? Icons.my_location_rounded : Icons.location_on_rounded,
+                    value: previewPlace,
+                    biasLat: !isFrom ? _from?.lat : null,
+                    biasLng: !isFrom ? _from?.lng : null,
+                    showGpsButton: isFrom,
+                    loadingGps: isFrom && _detectingGps,
+                    onDetectGps: () async {
+                      await _detectGps();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    onSelected: (p) {
+                      setState(() {
+                        if (isFrom) {
+                          _from = p;
+                        } else {
+                          _to = p;
+                        }
+                      });
+                      _refreshDistance();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  // LIVE MAP DIRECTLY BELOW SEARCH — never empty blank space!
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Stack(
+                        children: [
+                          FlutterMap(
+                            mapController: sheetMapCtrl,
+                            options: MapOptions(
+                              initialCenter: mapCenter,
+                              initialZoom: 15,
+                              onTap: (_, pt) {
+                                resolveOnMap(pt);
+                                try {
+                                  sheetMapCtrl.move(pt, 16);
+                                } catch (_) {}
+                              },
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                                userAgentPackageName: 'com.chalogo.app',
+                                fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                maxNativeZoom: 18,
+                              ),
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: mapCenter,
+                                    width: 44,
+                                    height: 44,
+                                    child: Icon(
+                                      Icons.location_on_rounded,
+                                      size: 40,
+                                      color: isFrom ? const Color(0xFF0052CC) : const Color(0xFFE53935),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Text(
+                                'मैप पर टैप करके सही लोकेशन चुनें',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0B254B)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: (previewPlace == null || resolvingMap)
+                        ? null
+                        : () {
+                            setState(() {
+                              if (isFrom) {
+                                _from = previewPlace;
+                              } else {
+                                _to = previewPlace;
+                              }
+                            });
+                            _refreshDistance();
+                            Navigator.pop(ctx);
+                          },
+                    icon: const Icon(Icons.check_circle_rounded, color: Colors.white),
+                    label: Text(
+                      resolvingMap
+                          ? 'लोकेशन पहचानी जा रही है...'
+                          : (previewPlace != null ? 'यही चुनें: ${previewPlace!.name}' : 'लोकेशन चुनें'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0052CC),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              PlaceSearchField(
-                api: widget.api,
-                label: isFrom ? 'From' : 'To',
-                placeholder: isFrom ? 'शहर, जगह या GPS' : 'जगह का नाम या 6-अंक PIN खोजें',
-                icon: isFrom ? Icons.my_location_rounded : Icons.location_on_rounded,
-                value: isFrom ? _from : _to,
-                biasLat: !isFrom ? _from?.lat : null,
-                biasLng: !isFrom ? _from?.lng : null,
-                showGpsButton: isFrom,
-                loadingGps: isFrom && _detectingGps,
-                onDetectGps: () async {
-                  await _detectGps();
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                onSelected: (p) {
-                  setState(() {
-                    if (isFrom) {
-                      _from = p;
-                    } else {
-                      _to = p;
-                    }
-                  });
-                  _refreshDistance();
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'सही दूरी और किराया जानने के लिए सुझाव में से जगह चुनें।',
-                style: TextStyle(fontSize: 11.5, color: Colors.blueGrey.shade600),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -341,6 +452,7 @@ class _HomeScreenState extends State<HomeScreen> {
               color: const Color(0xFF005BEA),
               onRefresh: () async {
                 await Future.wait([
+                  widget.api.fetchLiveFareConfig(),
                   _loadBanners(),
                   _detectGps(),
                   NotificationService.checkNow(widget.api),

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
@@ -25,7 +24,6 @@ class _KycDocSpec {
 }
 
 /// Ola/Uber/Rapido-style real KYC & Vehicle Document Upload hub:
-/// - Official DigiLocker OAuth2 connection card (honest partner API status!)
 /// - Live Front-Camera Face Selfie KYC (`face_selfie`)
 /// - Aadhaar / ID, Driving License, Vehicle RC, Insurance & Vehicle Photo
 class KycDocumentsScreen extends StatefulWidget {
@@ -88,11 +86,6 @@ class _KycDocumentsScreenState extends State<KycDocumentsScreen> {
   bool _loading = true;
   String? _uploadingType;
 
-  // DigiLocker status
-  bool _digiConfigured = false;
-  bool _digiLoading = false;
-  String _digiPortalUrl = 'https://www.digilocker.gov.in/';
-
   @override
   void initState() {
     super.initState();
@@ -102,82 +95,17 @@ class _KycDocumentsScreenState extends State<KycDocumentsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final results = await Future.wait([
-        widget.api.fetchKycDocs().catchError((_) => <Map<String, dynamic>>[]),
-        widget.api.fetchDigiLockerStatus().catchError((_) => <String, dynamic>{}),
-      ]);
-      final list = results[0] as List<Map<String, dynamic>>;
-      final digi = results[1] as Map<String, dynamic>;
+      final list = await widget.api.fetchKycDocs().catchError((_) => <Map<String, dynamic>>[]);
       final map = <String, Map<String, dynamic>>{};
       for (final d in list) {
         final t = d['docType']?.toString() ?? '';
         if (t.isNotEmpty && !map.containsKey(t)) map[t] = d;
       }
       if (mounted) {
-        setState(() {
-          _uploaded = map;
-          _digiConfigured = digi['configured'] == true;
-          _digiPortalUrl = digi['portalUrl']?.toString() ?? _digiPortalUrl;
-        });
+        setState(() => _uploaded = map);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _connectDigiLocker() async {
-    if (_digiLoading) return;
-    setState(() => _digiLoading = true);
-    try {
-      final res = await widget.api.startDigiLockerAuth();
-      final authUrl = res['authorizeUrl']?.toString() ?? '';
-      if (authUrl.isEmpty) {
-        throw Exception('DigiLocker लिंक प्राप्त नहीं हुआ।');
-      }
-      final uri = Uri.parse(authUrl);
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ब्राउज़र में DigiLocker नहीं खुल सका।')),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final msg = e.toString().replaceFirst('Exception: ', '');
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFFF3F8FF),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          title: const Row(
-            children: [
-              Icon(Icons.account_balance_rounded, color: Color(0xFF0052CC)),
-              SizedBox(width: 8),
-              Flexible(child: Text('DigiLocker कनेक्ट करें', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-            ],
-          ),
-          content: Text(
-            '$msg\n\nसरकारी DigiLocker OAuth2 के लिए Admin को Render सर्वर पर approved Partner API keys (DIGILOCKER_CLIENT_ID, DIGILOCKER_CLIENT_SECRET, DIGILOCKER_REDIRECT_URI) जोड़नी होती हैं।\n\nतब तक आप नीचे से Face Selfie और दस्तावेज़ अपलोड करके KYC पूरा कर सकते हैं।',
-            style: const TextStyle(fontSize: 13, height: 1.45, color: AppTheme.textDark),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await launchUrl(Uri.parse(_digiPortalUrl), mode: LaunchMode.externalApplication);
-              },
-              child: const Text('DigiLocker वेबसाइट खोलें'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF006BD6), foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('ठीक है'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _digiLoading = false);
     }
   }
 
@@ -419,94 +347,7 @@ class _KycDocumentsScreenState extends State<KycDocumentsScreen> {
                 const SizedBox(height: 10),
                 const Text('दस्तावेज़ और KYC', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
                 const SizedBox(height: 3),
-                const Text('DigiLocker · Live Face सेल्फी · वाहन कागज़ सत्यापन', style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
-                const SizedBox(height: 12),
-
-                // Official DigiLocker OAuth2 Connection Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF0B3D91), Color(0xFF1464D9)],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF0B3D91).withValues(alpha: 0.25),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-                        ),
-                        child: const Icon(Icons.verified_rounded, color: Colors.white, size: 25),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Flexible(
-                                  child: Text(
-                                    'DigiLocker से KYC जोड़ें',
-                                    style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w900),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: _digiConfigured ? const Color(0xFF22C55E) : const Color(0xFFFFB020),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    _digiConfigured ? 'LIVE' : 'SETUP',
-                                    style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w900),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _digiConfigured
-                                  ? 'आधार और DL सीधे DigiLocker से सत्यापित करें'
-                                  : 'Partner API सेट होने पर एक-क्लिक सत्यापन चालू होगा',
-                              style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 11),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: _digiLoading ? null : _connectDigiLocker,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF0B3D91),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                          minimumSize: Size.zero,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: _digiLoading
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Text('जोड़ें', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900)),
-                      ),
-                    ],
-                  ),
-                ),
+                const Text('Live Face सेल्फी और वाहन कागज़ सत्यापन', style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
                 const SizedBox(height: 12),
 
                 // Progress Card

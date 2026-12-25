@@ -10,6 +10,8 @@
     <!-- Notifications with sound & vibration (Android 13+ runtime permission) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Emergency SOS direct 112 auto-call after 10s countdown -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- Native WhatsApp-style In-App Audio Calling (WebRTC) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

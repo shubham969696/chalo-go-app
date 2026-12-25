@@ -247,28 +247,41 @@ class PlacesService {
   }
 
   /// Converts phone GPS coordinates into a real readable place name & address.
+  /// Combines backend proxy (if configured), Nominatim zoom=18, and Photon reverse fallback.
   static Future<SelectedPlace> reverseGeocode(ApiService api, double lat, double lng) async {
     if (!api.demoMode) {
       try {
         final uri = Uri.parse('${api.baseUrl}/api/maps/reverse')
             .replace(queryParameters: {'lat': lat.toString(), 'lng': lng.toString()});
-        final res = await http.get(uri).timeout(const Duration(seconds: 6));
+        final res = await http.get(uri).timeout(const Duration(seconds: 5));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
           final p = (data['place'] as Map).cast<String, dynamic>();
-          return SelectedPlace(
-            name: p['name']?.toString() ?? 'वर्तमान लोकेशन',
-            address: p['address']?.toString() ?? 'वर्तमान लोकेशन',
-            lat: lat,
-            lng: lng,
-          );
+          final name = p['name']?.toString().trim() ?? '';
+          final addr = p['address']?.toString().trim() ?? '';
+          if (name.isNotEmpty && name != 'वर्तमान लोकेशन') {
+            return SelectedPlace(
+              name: name,
+              address: addr.isNotEmpty ? addr : name,
+              lat: lat,
+              lng: lng,
+            );
+          }
         }
       } catch (_) {}
     }
 
+    // Direct OpenStreetMap Nominatim at street-level accuracy (zoom=18)
     try {
       final uri = Uri.parse('https://nominatim.openstreetmap.org/reverse').replace(
-        queryParameters: {'lat': lat.toString(), 'lon': lng.toString(), 'format': 'jsonv2'},
+        queryParameters: {
+          'lat': lat.toString(),
+          'lon': lng.toString(),
+          'zoom': '18',
+          'format': 'jsonv2',
+          'addressdetails': '1',
+          'accept-language': 'en',
+        },
       );
       final res = await http
           .get(uri, headers: {'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)'})
@@ -276,25 +289,66 @@ class PlacesService {
       if (res.statusCode == 200) {
         final item = jsonDecode(res.body) as Map<String, dynamic>;
         final addr = (item['address'] as Map?)?.cast<String, dynamic>() ?? {};
-        final name = addr['suburb'] ??
+        final local = addr['neighbourhood'] ??
+            addr['road'] ??
+            addr['suburb'] ??
+            addr['residential'] ??
             addr['village'] ??
-            addr['town'] ??
-            addr['city_district'] ??
-            addr['city'] ??
-            addr['county'] ??
-            'वर्तमान लोकेशन';
-        return SelectedPlace(
-          name: name.toString(),
-          address: item['display_name']?.toString() ?? name.toString(),
-          lat: lat,
-          lng: lng,
-        );
+            addr['hamlet'] ??
+            addr['town'];
+        final city = addr['city'] ?? addr['town'] ?? addr['state_district'] ?? addr['county'];
+        final parts = <String>[];
+        if (local != null && local.toString().trim().isNotEmpty) {
+          parts.add(local.toString().trim());
+        }
+        if (city != null &&
+            city.toString().trim().isNotEmpty &&
+            !parts.any((p) => p.toLowerCase() == city.toString().trim().toLowerCase())) {
+          parts.add(city.toString().trim());
+        }
+        final name = parts.isNotEmpty ? parts.join(', ') : 'वर्तमान लोकेशन';
+        final fullAddr = item['display_name']?.toString() ?? name;
+        return SelectedPlace(name: name, address: fullAddr, lat: lat, lng: lng);
+      }
+    } catch (_) {}
+
+    // Direct Photon (Komoot) reverse fallback
+    try {
+      final pUri = Uri.parse('https://photon.komoot.io/reverse').replace(
+        queryParameters: {'lat': lat.toString(), 'lon': lng.toString(), 'lang': 'en'},
+      );
+      final pRes = await http
+          .get(pUri, headers: {'User-Agent': 'ChaloGoApp/1.0 (https://chalo-go-api.onrender.com)'})
+          .timeout(const Duration(seconds: 6));
+      if (pRes.statusCode == 200) {
+        final data = jsonDecode(pRes.body) as Map<String, dynamic>;
+        final features = (data['features'] as List?) ?? [];
+        if (features.isNotEmpty) {
+          final props = ((features.first as Map)['properties'] as Map?)?.cast<String, dynamic>() ?? {};
+          final rawParts = [props['name'], props['street'], props['district'], props['city'], props['state']];
+          final addrParts = <String>[];
+          for (final rp in rawParts) {
+            final s = rp?.toString().trim() ?? '';
+            if (s.isNotEmpty && !addrParts.any((u) => u.toLowerCase() == s.toLowerCase())) {
+              addrParts.add(s);
+            }
+          }
+          if (addrParts.isNotEmpty) {
+            final shortName = addrParts.take(2).join(', ');
+            return SelectedPlace(
+              name: shortName,
+              address: addrParts.join(', '),
+              lat: lat,
+              lng: lng,
+            );
+          }
+        }
       }
     } catch (_) {}
 
     return SelectedPlace(
       name: 'वर्तमान लोकेशन',
-      address: '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
+      address: '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
       lat: lat,
       lng: lng,
     );

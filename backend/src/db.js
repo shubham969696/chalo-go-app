@@ -377,6 +377,14 @@ function createDatabase(dbPath = config.dbPath) {
       PRIMARY KEY (notification_id, user_id)
     );
 
+    -- Per-user dismissed/deleted notifications (lets users swipe-remove broadcasts safely)
+    CREATE TABLE IF NOT EXISTS notification_dismissals (
+      notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      dismissed_at TEXT NOT NULL,
+      PRIMARY KEY (notification_id, user_id)
+    );
+
     CREATE TABLE IF NOT EXISTS device_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -42,6 +42,47 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _load();
   }
 
+  Future<void> _deleteOne(AppNotificationItem n) async {
+    setState(() => _items.removeWhere((e) => e.id == n.id));
+    final ok = await NotificationService.deleteOne(widget.api, n.id);
+    if (!mounted) return;
+    if (!ok) {
+      _load();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('सूचना हटाई नहीं जा सकी।'), backgroundColor: AppTheme.danger),
+      );
+    } else {
+      NotificationService.checkNow(widget.api);
+    }
+  }
+
+  Future<void> _clearAll() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFF3F8FF),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('सभी सूचनाएँ हटाएँ?'),
+        content: const Text('क्या आप इनबॉक्स की सभी सूचनाएँ साफ करना चाहते हैं?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('नहीं')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('सभी हटाएँ'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    final ok = await NotificationService.clearAll(widget.api);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _items.clear());
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('सभी सूचनाएँ हटा दी गईं।')));
+    }
+  }
+
   Future<void> _testRing() async {
     await NotificationService.showSoundAlert(
       id: 9991,
@@ -239,6 +280,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         onPressed: _markAllRead,
                         child: const Text('सभी पढ़ा मानें', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF006BD6))),
                       ),
+                    if (_items.isNotEmpty)
+                      IconButton(
+                        tooltip: 'सभी हटाएँ',
+                        onPressed: _clearAll,
+                        icon: const Icon(Icons.delete_sweep_rounded, color: AppTheme.danger, size: 22),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -265,84 +312,112 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   final color = _colorFor(n.type);
                                   final hasRide = (n.data?['rideId']?.toString() ?? '').isNotEmpty;
                                   final imageUrl = n.data?['imageUrl']?.toString().trim() ?? '';
-                                  return LiquidGlassCard(
-                                    padding: const EdgeInsets.all(14),
-                                    opacity: n.isRead ? 0.60 : 0.88,
-                                    borderColor: n.isRead ? Colors.white.withValues(alpha: 0.7) : color.withValues(alpha: 0.45),
-                                    onTap: () => _onTapNotification(n),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              width: 42,
-                                              height: 42,
-                                              decoration: BoxDecoration(
-                                                color: color.withValues(alpha: 0.14),
-                                                borderRadius: BorderRadius.circular(13),
+                                  return Dismissible(
+                                    key: ValueKey('notif-${n.id}'),
+                                    direction: DismissDirection.endToStart,
+                                    background: Container(
+                                      alignment: Alignment.centerRight,
+                                      padding: const EdgeInsets.only(right: 20),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.danger,
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.delete_outline_rounded, color: Colors.white),
+                                          SizedBox(width: 6),
+                                          Text('हटाएँ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                                        ],
+                                      ),
+                                    ),
+                                    onDismissed: (_) => _deleteOne(n),
+                                    child: LiquidGlassCard(
+                                      padding: const EdgeInsets.all(14),
+                                      opacity: n.isRead ? 0.60 : 0.88,
+                                      borderColor: n.isRead ? Colors.white.withValues(alpha: 0.7) : color.withValues(alpha: 0.45),
+                                      onTap: () => _onTapNotification(n),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Container(
+                                                width: 42,
+                                                height: 42,
+                                                decoration: BoxDecoration(
+                                                  color: color.withValues(alpha: 0.14),
+                                                  borderRadius: BorderRadius.circular(13),
+                                                ),
+                                                child: Icon(_iconFor(n.type), color: color, size: 21),
                                               ),
-                                              child: Icon(_iconFor(n.type), color: color, size: 21),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      Expanded(
-                                                        child: Text(
-                                                          n.title,
-                                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark),
-                                                        ),
-                                                      ),
-                                                      if (n.isBroadcast)
-                                                        Container(
-                                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                          decoration: BoxDecoration(
-                                                            color: const Color(0xFFFF9800).withValues(alpha: 0.18),
-                                                            borderRadius: BorderRadius.circular(8),
-                                                          ),
-                                                          child: Text(
-                                                            n.type == 'announcement' ? 'सूचना' : 'नई राइड',
-                                                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF9A5800)),
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                  const SizedBox(height: 3),
-                                                  Text(n.body, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted, height: 1.35)),
-                                                  if (hasRide) ...[
-                                                    const SizedBox(height: 6),
-                                                    const Row(
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
                                                       children: [
-                                                        Text(
-                                                          'डिटेल देखने के लिए टैप करें',
-                                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
+                                                        Expanded(
+                                                          child: Text(
+                                                            n.title,
+                                                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                                                          ),
                                                         ),
-                                                        SizedBox(width: 4),
-                                                        Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF006BD6)),
+                                                        if (n.isBroadcast)
+                                                          Container(
+                                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                            decoration: BoxDecoration(
+                                                              color: const Color(0xFFFF9800).withValues(alpha: 0.18),
+                                                              borderRadius: BorderRadius.circular(8),
+                                                            ),
+                                                            child: Text(
+                                                              n.type == 'announcement' ? 'सूचना' : 'नई राइड',
+                                                              style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF9A5800)),
+                                                            ),
+                                                          ),
+                                                        IconButton(
+                                                          visualDensity: VisualDensity.compact,
+                                                          padding: EdgeInsets.zero,
+                                                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                                          onPressed: () => _deleteOne(n),
+                                                          icon: const Icon(Icons.close_rounded, size: 17, color: AppTheme.textMuted),
+                                                        ),
                                                       ],
                                                     ),
+                                                    const SizedBox(height: 3),
+                                                    Text(n.body, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted, height: 1.35)),
+                                                    if (hasRide) ...[
+                                                      const SizedBox(height: 6),
+                                                      const Row(
+                                                        children: [
+                                                          Text(
+                                                            'डिटेल देखने के लिए टैप करें',
+                                                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
+                                                          ),
+                                                          SizedBox(width: 4),
+                                                          Icon(Icons.arrow_forward_rounded, size: 14, color: Color(0xFF006BD6)),
+                                                        ],
+                                                      ),
+                                                    ],
                                                   ],
-                                                ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          if (imageUrl.isNotEmpty) ...[
+                                            const SizedBox(height: 10),
+                                            GestureDetector(
+                                              onTap: () => _openImagePreview(imageUrl, n.title),
+                                              child: ClipRRect(
+                                                borderRadius: BorderRadius.circular(14),
+                                                child: _buildNotificationImage(imageUrl, height: 165),
                                               ),
                                             ),
                                           ],
-                                        ),
-                                        if (imageUrl.isNotEmpty) ...[
-                                          const SizedBox(height: 10),
-                                          GestureDetector(
-                                            onTap: () => _openImagePreview(imageUrl, n.title),
-                                            child: ClipRRect(
-                                              borderRadius: BorderRadius.circular(14),
-                                              child: _buildNotificationImage(imageUrl, height: 165),
-                                            ),
-                                          ),
                                         ],
-                                      ],
+                                      ),
                                     ),
                                   );
                                 },

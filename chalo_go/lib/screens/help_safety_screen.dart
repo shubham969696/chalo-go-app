@@ -1,16 +1,186 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 
-/// Bharat Taxi / Ola / Uber–style Safety, Emergency SOS & Help Center in Liquid Glass.
-class HelpSafetyScreen extends StatelessWidget {
+/// Bharat Taxi / Ola / Uber–style Safety, Emergency SOS (Siren + Vibration + 10s Auto-Call 112) & Help Center.
+class HelpSafetyScreen extends StatefulWidget {
   final ApiService api;
   const HelpSafetyScreen({super.key, required this.api});
 
+  @override
+  State<HelpSafetyScreen> createState() => _HelpSafetyScreenState();
+}
+
+class _HelpSafetyScreenState extends State<HelpSafetyScreen> {
+  static const MethodChannel _sosChannel = MethodChannel('com.chalogo.app/sos');
+  bool _sosActive = false;
+
   Future<void> _dial(String number) async {
     await launchUrl(Uri(scheme: 'tel', path: number), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _startSosSiren() async {
+    try {
+      await _sosChannel.invokeMethod('startSiren');
+    } catch (_) {
+      HapticFeedback.heavyImpact();
+    }
+  }
+
+  Future<void> _stopSosSiren() async {
+    try {
+      await _sosChannel.invokeMethod('stopSiren');
+    } catch (_) {}
+  }
+
+  Future<void> _placeEmergency112Call() async {
+    await _stopSosSiren();
+    try {
+      await _sosChannel.invokeMethod('callNumber', {'number': '112'});
+    } catch (_) {
+      await _dial('112');
+    }
+  }
+
+  /// Triggers instant phone vibration + loud emergency siren + 10-second countdown to auto-call 112!
+  Future<void> _triggerSosCountdown() async {
+    if (_sosActive) return;
+    _sosActive = true;
+
+    // Request CALL_PHONE permission so Android can auto-dial 112 directly after 10 seconds
+    try {
+      await Permission.phone.request();
+    } catch (_) {}
+
+    await _startSosSiren();
+    if (!mounted) {
+      await _stopSosSiren();
+      _sosActive = false;
+      return;
+    }
+
+    int secondsLeft = 10;
+    Timer? countdownTimer;
+    bool callTriggered = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          countdownTimer ??= Timer.periodic(const Duration(seconds: 1), (t) async {
+            if (!ctx.mounted) {
+              t.cancel();
+              return;
+            }
+            if (secondsLeft <= 1) {
+              t.cancel();
+              if (!callTriggered) {
+                callTriggered = true;
+                Navigator.of(ctx).pop();
+                await _placeEmergency112Call();
+              }
+            } else {
+              setDialogState(() => secondsLeft--);
+            }
+          });
+
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              backgroundColor: const Color(0xFFB71C1C),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+              title: const Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Colors.amberAccent, size: 30),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '🚨 SOS आपातकालीन अलर्ट!',
+                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.16),
+                      border: Border.all(color: Colors.white, width: 3.5),
+                    ),
+                    child: Center(
+                      child: Text(
+                        '$secondsLeft',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 44,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'सायरन और वाइब्रेशन चालू है!\n10 सेकंड बाद 112 पर अपने-आप कॉल लग जाएगी।',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 13.5, height: 1.4, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              actionsAlignment: MainAxisAlignment.spaceBetween,
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    countdownTimer?.cancel();
+                    await _stopSosSiren();
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.black26,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('रद्द करें (Cancel)', style: TextStyle(fontWeight: FontWeight.w900)),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    countdownTimer?.cancel();
+                    if (!callTriggered) {
+                      callTriggered = true;
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      await _placeEmergency112Call();
+                    }
+                  },
+                  icon: const Icon(Icons.call_rounded, size: 18),
+                  label: const Text('अभी कॉल 112', style: TextStyle(fontWeight: FontWeight.w900)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFFB71C1C),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+
+    countdownTimer?.cancel();
+    await _stopSosSiren();
+    _sosActive = false;
   }
 
   void _complaintDialog(BuildContext context) {
@@ -49,7 +219,7 @@ class HelpSafetyScreen extends StatelessWidget {
             onPressed: () async {
               if (descCtrl.text.trim().isEmpty) return;
               try {
-                await api.submitDispute(category: category, description: descCtrl.text.trim());
+                await widget.api.submitDispute(category: category, description: descCtrl.text.trim());
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -68,6 +238,12 @@ class HelpSafetyScreen extends StatelessWidget {
   }
 
   @override
+  void dispose() {
+    _stopSosSiren();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: LiquidGlassBackground(
@@ -82,42 +258,48 @@ class HelpSafetyScreen extends StatelessWidget {
               const Text('आपकी सुरक्षित यात्रा के लिए 24×7 आपात सुरक्षा सेवाएँ।', style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
               const SizedBox(height: 14),
 
-              // Big SOS 112 Card
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  gradient: const LinearGradient(colors: [Color(0xFFC62828), Color(0xFFEF5350)]),
-                  boxShadow: [BoxShadow(color: const Color(0xFFC62828).withValues(alpha: 0.30), blurRadius: 18, offset: const Offset(0, 6))],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
-                      child: const Icon(Icons.sos_rounded, color: Colors.white, size: 30),
-                    ),
-                    const SizedBox(width: 14),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('आपातकालीन पुलिस / SOS', style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900)),
-                          Text('खतरे में हों तो तुरंत 112 पर कॉल करें', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                        ],
+              // Big SOS 112 Siren + Vibration + 10s Auto-Call Card
+              InkWell(
+                onTap: _triggerSosCountdown,
+                borderRadius: BorderRadius.circular(24),
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: const LinearGradient(colors: [Color(0xFFC62828), Color(0xFFEF5350)]),
+                    boxShadow: [BoxShadow(color: const Color(0xFFC62828).withValues(alpha: 0.34), blurRadius: 18, offset: const Offset(0, 6))],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
+                        child: const Icon(Icons.sos_rounded, color: Colors.white, size: 32),
                       ),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => _dial('112'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFFC62828),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('आपातकालीन पुलिस / SOS', style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900)),
+                            SizedBox(height: 2),
+                            Text('दबाते ही सायरन + वाइब्रेशन और 10s में 112 पर ऑटो कॉल', style: TextStyle(color: Colors.white, fontSize: 11.8)),
+                          ],
+                        ),
                       ),
-                      child: const Text('कॉल 112', style: TextStyle(fontWeight: FontWeight.w900)),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: _triggerSosCountdown,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFFC62828),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text('SOS दबाएँ', style: TextStyle(fontWeight: FontWeight.w900)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -172,7 +354,6 @@ class HelpSafetyScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
 
-              // Bharat Taxi–style Zero Commission / Safety Promises
               LiquidGlassCard(
                 radius: 22,
                 opacity: 0.80,

@@ -107,6 +107,7 @@ class ApiService extends ChangeNotifier {
         // Keep user logged out cleanly if unreachable/expired
       }
     }
+    fetchLiveFareConfig();
     notifyListeners();
   }
 
@@ -470,6 +471,78 @@ class ApiService extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- LIVE ADMIN FARE CONFIG ----------
+  static double liveCommissionRate = 0.10;
+  static double liveRideBaseFare = 20.0;
+  static double liveRideMinFare = 30.0;
+  static Map<String, double> liveRidePerKm = {
+    'bike': 3.5,
+    'bike_plus': 4.5,
+    'auto': 5.5,
+    'mini': 6.5,
+    'car': 6.5,
+    'sedan': 7.5,
+    'suv': 7.5,
+    'xl': 9.5,
+    'van': 8.0,
+    'premium': 12.5,
+  };
+  static double liveParcelBaseFare = 30.0;
+  static double liveParcelPerKm = 4.0;
+  static double liveParcelFragileAddon = 20.0;
+  static Map<String, double> liveParcelSizeAddon = {
+    'small': 0.0,
+    'medium': 25.0,
+    'large': 60.0,
+    'extra_large': 100.0,
+  };
+
+  /// Syncs live Admin Panel fare rates into the app so every screen matches Admin immediately.
+  Future<void> fetchLiveFareConfig() async {
+    if (demoMode) return;
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/fares/config'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final fare = (data['fare'] as Map?)?.cast<String, dynamic>();
+        if (fare == null) return;
+        if (fare['commissionRate'] is num) {
+          liveCommissionRate = (fare['commissionRate'] as num).toDouble();
+        }
+        final ride = (fare['ride'] as Map?)?.cast<String, dynamic>();
+        if (ride != null) {
+          if (ride['baseFare'] is num) liveRideBaseFare = (ride['baseFare'] as num).toDouble();
+          if (ride['minFare'] is num) liveRideMinFare = (ride['minFare'] as num).toDouble();
+          final pk = (ride['perKmByVehicle'] as Map?)?.cast<String, dynamic>();
+          if (pk != null) {
+            final updated = <String, double>{...liveRidePerKm};
+            for (final entry in pk.entries) {
+              if (entry.value is num) updated[entry.key] = (entry.value as num).toDouble();
+            }
+            liveRidePerKm = updated;
+          }
+        }
+        final parcel = (fare['parcel'] as Map?)?.cast<String, dynamic>();
+        if (parcel != null) {
+          if (parcel['baseFare'] is num) liveParcelBaseFare = (parcel['baseFare'] as num).toDouble();
+          if (parcel['perKm'] is num) liveParcelPerKm = (parcel['perKm'] as num).toDouble();
+          if (parcel['fragileAddon'] is num) liveParcelFragileAddon = (parcel['fragileAddon'] as num).toDouble();
+          final sa = (parcel['sizeAddon'] as Map?)?.cast<String, dynamic>();
+          if (sa != null) {
+            final updated = <String, double>{...liveParcelSizeAddon};
+            for (final entry in sa.entries) {
+              if (entry.value is num) updated[entry.key] = (entry.value as num).toDouble();
+            }
+            liveParcelSizeAddon = updated;
+          }
+        }
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
   // ---------- FARE CALCULATOR ----------
   static FareBreakdown localEstimateRide({
     required double distanceKm,
@@ -477,13 +550,13 @@ class ApiService extends ChangeNotifier {
     String vehicleType = 'car',
     int seats = 1,
   }) {
-    final perKm = const {'bike': 3.5, 'auto': 5.5, 'car': 6.5, 'suv': 7.5, 'van': 8.0}[vehicleType] ?? 6.5;
-    const base = 20.0;
+    final perKm = liveRidePerKm[vehicleType] ?? liveRidePerKm['car'] ?? 6.5;
+    final base = liveRideBaseFare;
     final distC = (distanceKm * perKm);
     final detC = detourKm * 4.0;
-    final perSeat = max(30.0, min(2500.0, base + distC + detC));
+    final perSeat = max(liveRideMinFare, min(2500.0, base + distC + detC));
     final subtotal = seats == 1 ? perSeat : perSeat * (1 + (seats - 1) * 0.85);
-    final comm = double.parse((subtotal * 0.10).toStringAsFixed(2));
+    final comm = double.parse((subtotal * liveCommissionRate).toStringAsFixed(2));
     final earn = double.parse((subtotal - comm).toStringAsFixed(2));
     return FareBreakdown(
       serviceType: 'ride',
@@ -492,7 +565,7 @@ class ApiService extends ChangeNotifier {
       baseFare: base,
       distanceCharge: double.parse(distC.toStringAsFixed(2)),
       detourCharge: double.parse(detC.toStringAsFixed(2)),
-      commissionRate: 0.10,
+      commissionRate: liveCommissionRate,
       commissionAmount: comm,
       totalAmount: double.parse(subtotal.toStringAsFixed(2)),
       providerEarning: earn,
@@ -505,13 +578,13 @@ class ApiService extends ChangeNotifier {
     double weightKg = 1,
     bool isFragile = false,
   }) {
-    const base = 30.0;
-    final distC = distanceKm * 4.0;
-    final sizeC = const {'small': 0.0, 'medium': 25.0, 'large': 60.0, 'extra_large': 100.0}[size] ?? 0.0;
+    final base = liveParcelBaseFare;
+    final distC = distanceKm * liveParcelPerKm;
+    final sizeC = liveParcelSizeAddon[size] ?? 0.0;
     final weightC = max(0.0, weightKg - 1) * 6.0;
-    final fragileC = isFragile ? 20.0 : 0.0;
+    final fragileC = isFragile ? liveParcelFragileAddon : 0.0;
     final subtotal = max(40.0, min(3000.0, base + distC + sizeC + weightC + fragileC));
-    final comm = double.parse((subtotal * 0.10).toStringAsFixed(2));
+    final comm = double.parse((subtotal * liveCommissionRate).toStringAsFixed(2));
     final earn = double.parse((subtotal - comm).toStringAsFixed(2));
     return FareBreakdown(
       serviceType: 'parcel',
@@ -521,7 +594,7 @@ class ApiService extends ChangeNotifier {
       sizeCharge: sizeC,
       weightCharge: double.parse(weightC.toStringAsFixed(2)),
       fragileCharge: fragileC,
-      commissionRate: 0.10,
+      commissionRate: liveCommissionRate,
       commissionAmount: comm,
       totalAmount: double.parse(subtotal.toStringAsFixed(2)),
       providerEarning: earn,
@@ -1153,15 +1226,6 @@ class ApiService extends ChangeNotifier {
       }
     } catch (_) {}
     return [];
-  }
-
-  // ---------- DIGILOCKER OFFICIAL OAUTH2 KYC ----------
-  Future<Map<String, dynamic>> fetchDigiLockerStatus() async {
-    return _get('/api/kyc/digilocker/status');
-  }
-
-  Future<Map<String, dynamic>> startDigiLockerAuth() async {
-    return _post('/api/kyc/digilocker/authorize', {});
   }
 
   // ---------- LIVE LOCATION TRACKING ----------

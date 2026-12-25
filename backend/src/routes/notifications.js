@@ -28,27 +28,30 @@ async function handleNotificationRoutes({ db, method, pathname, req, body, url }
         SELECT n.*, nr.read_at
         FROM notifications n
         LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.user_id = ?
-        WHERE (n.user_id = ? OR n.user_id = '*') AND n.created_at > ?
+        LEFT JOIN notification_dismissals nd ON nd.notification_id = n.id AND nd.user_id = ?
+        WHERE (n.user_id = ? OR n.user_id = '*') AND nd.notification_id IS NULL AND n.created_at > ?
         ORDER BY n.created_at DESC
         LIMIT 50
-      `).all(user.id, user.id, since);
+      `).all(user.id, user.id, user.id, since);
     } else {
       rows = db.prepare(`
         SELECT n.*, nr.read_at
         FROM notifications n
         LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.user_id = ?
-        WHERE (n.user_id = ? OR n.user_id = '*')
+        LEFT JOIN notification_dismissals nd ON nd.notification_id = n.id AND nd.user_id = ?
+        WHERE (n.user_id = ? OR n.user_id = '*') AND nd.notification_id IS NULL
         ORDER BY n.created_at DESC
         LIMIT 50
-      `).all(user.id, user.id);
+      `).all(user.id, user.id, user.id);
     }
 
     const unreadCount = db.prepare(`
       SELECT COUNT(*) AS c
       FROM notifications n
       LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.user_id = ?
-      WHERE (n.user_id = ? OR n.user_id = '*') AND nr.read_at IS NULL
-    `).get(user.id, user.id).c;
+      LEFT JOIN notification_dismissals nd ON nd.notification_id = n.id AND nd.user_id = ?
+      WHERE (n.user_id = ? OR n.user_id = '*') AND nd.notification_id IS NULL AND nr.read_at IS NULL
+    `).get(user.id, user.id, user.id).c;
 
     return {
       status: 200,
@@ -92,6 +95,44 @@ async function handleNotificationRoutes({ db, method, pathname, req, body, url }
       }
     }
     return { status: 200, payload: { ok: true } };
+  }
+
+  // DELETE /api/notifications — Clear all notifications for current user
+  if (method === 'DELETE' && pathname === '/api/notifications') {
+    const user = requireAuth(db, req);
+    const now = new Date().toISOString();
+    const broadcasts = db.prepare("SELECT id FROM notifications WHERE user_id = '*'").all();
+    const ins = db.prepare(`
+      INSERT OR IGNORE INTO notification_dismissals (notification_id, user_id, dismissed_at)
+      VALUES (?, ?, ?)
+    `);
+    for (const row of broadcasts) {
+      ins.run(row.id, user.id, now);
+    }
+    db.prepare('DELETE FROM notifications WHERE user_id = ?').run(user.id);
+    return { status: 200, payload: { ok: true, cleared: true } };
+  }
+
+  // DELETE /api/notifications/:id — Dismiss broadcast or delete own notification
+  const delMatch = pathname.match(/^\/api\/notifications\/([^/]+)$/);
+  if (method === 'DELETE' && delMatch) {
+    const user = requireAuth(db, req);
+    const id = delMatch[1];
+    const row = db.prepare('SELECT id, user_id FROM notifications WHERE id = ?').get(id);
+    if (!row) {
+      return { status: 200, payload: { ok: true, deleted: id } };
+    }
+    if (row.user_id === user.id) {
+      db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?').run(id, user.id);
+    } else if (row.user_id === '*') {
+      db.prepare(`
+        INSERT OR IGNORE INTO notification_dismissals (notification_id, user_id, dismissed_at)
+        VALUES (?, ?, ?)
+      `).run(id, user.id, new Date().toISOString());
+    } else {
+      throw new HttpError(403, 'यह सूचना हटाने की अनुमति नहीं है।', 'forbidden');
+    }
+    return { status: 200, payload: { ok: true, deleted: id } };
   }
 
   // POST /api/notifications/register-token

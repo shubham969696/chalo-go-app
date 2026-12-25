@@ -103,6 +103,18 @@ test('Admin Panel login, overview, user block, KYC review, dispute resolve, broa
   assert.ok(bcNotif);
   assert.equal(bcNotif.data.imageUrl, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
 
+  // User swipe-dismiss broadcast hides it for that user
+  const dismissRes = await callApi(db, { method: 'DELETE', urlPath: `/api/notifications/${bcNotif.id}`, token: userToken });
+  assert.equal(dismissRes.status, 200);
+  const afterDismiss = await callApi(db, { method: 'GET', urlPath: '/api/notifications', token: userToken });
+  assert.equal(afterDismiss.payload.notifications.some((n) => n.id === bcNotif.id), false);
+
+  // Admin can permanently delete broadcast
+  const delBc = await callApi(db, { method: 'DELETE', urlPath: `/api/admin/broadcasts/${bcNotif.id}`, token: adminToken });
+  assert.equal(delBc.status, 200);
+  const bcList = await callApi(db, { method: 'GET', urlPath: '/api/admin/broadcasts', token: adminToken });
+  assert.equal(bcList.payload.broadcasts.some((n) => n.id === bcNotif.id), false);
+
   // Home Banners CRUD + public feed
   const bAdd = await callApi(db, {
     method: 'POST',
@@ -151,6 +163,13 @@ test('Admin Panel login, overview, user block, KYC review, dispute resolve, broa
   });
   assert.equal(qRes.payload.quote.baseFare, 30);
   assert.equal(qRes.payload.quote.distanceCharge, 80);
+
+  // Public /api/fares/config returns live Admin fare settings for all app screens
+  const fcRes = await callApi(db, { method: 'GET', urlPath: '/api/fares/config' });
+  assert.equal(fcRes.status, 200);
+  assert.equal(fcRes.payload.fare.commissionRate, 0.12);
+  assert.equal(fcRes.payload.fare.ride.baseFare, 30);
+  assert.equal(fcRes.payload.fare.ride.perKmByVehicle.mini, 8);
 
   // Block user revokes access
   const blk = await callApi(db, {

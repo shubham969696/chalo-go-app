@@ -735,14 +735,23 @@ async function renderBroadcast(el) {
   <div class="card">
     <div class="card-head"><h2>भेजी गई सभी सूचनाएँ (${items.length})</h2></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>फ़ोटो</th><th>प्रकार</th><th>शीर्षक</th><th>संदेश</th><th>समय</th></tr></thead>
+      <thead><tr><th>फ़ोटो</th><th>प्रकार</th><th>शीर्षक</th><th>संदेश</th><th>समय</th><th>हटाएँ</th></tr></thead>
       <tbody>${items.length ? items.map(n => `<tr>
         <td>${n.imageUrl ? `<img src="${esc(n.imageUrl)}" style="width:60px;height:40px;object-fit:cover;border-radius:8px;cursor:pointer" onclick="previewImg('${esc(n.title)}', this.src)" />` : '—'}</td>
         <td>${pill(n.type)}</td><td><b>${esc(n.title)}</b></td><td>${esc(n.body)}</td><td>${fmtDate(n.created_at)}</td>
-      </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b">अभी कोई सूचना नहीं भेजी गई है</td></tr>'}</tbody>
+        <td><button class="btn-sm btn-danger" onclick="delBroadcast('${esc(n.id)}')">🗑️ हटाएँ</button></td>
+      </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b">अभी कोई सूचना नहीं भेजी गई है</td></tr>'}</tbody>
     </table></div>
     <p style="font-size:11.5px;color:#64748b;margin-top:10px;">ऐप खुला होने पर हर 5 सेकंड में फ़ोटो + साउंड के साथ नोटिफिकेशन तुरंत दिखता और बजता है।</p>
   </div>`;
+  window.delBroadcast = async (id) => {
+    if (!confirm('क्या आप इस सूचना को सभी यूज़र्स और Admin से हटाना चाहते हैं?')) return;
+    try {
+      await api('/api/admin/broadcasts/' + encodeURIComponent(id), { method: 'DELETE' });
+      toast('सूचना हटा दी गई! 🗑️');
+      renderBroadcast(el);
+    } catch (ex) { toast(ex.message, true); }
+  };
   document.getElementById('bcFile').addEventListener('change', async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;

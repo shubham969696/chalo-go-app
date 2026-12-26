@@ -1,16 +1,21 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 
-/// Separate Login & Sign Up auth screen:
-///  - **Login (लॉगिन):** Gmail OR Mobile Number + Password -> MANDATORY OTP sent strictly to Gmail!
-///  - **Sign Up (नया अकाउंट):** Name + Gmail + Mobile Number (NO SMS OTP!) + Gender + Password -> Gmail OTP!
-///  - Plus optional Google Sign-In button.
+/// Redesigned ChaloGo Login & Sign Up screen matching the user's reference
+/// layout in ChaloGo's Blue / White / Orange theme.
+///
+/// Features:
+/// - Clean segmented switch: Login | Sign Up
+/// - Login: Gmail/Mobile + Password + Forgot Password (Gmail OTP) + Google Sign-In
+/// - Sign Up: Name, Gmail, Mobile, Password, 3-card Gender picker, Referral Code checkbox
+/// - OTP Step: Shield header, 6 individual digit boxes, Verify & Continue, 30s Resend timer
 class LoginScreen extends StatefulWidget {
   final ApiService api;
   final VoidCallback onSuccess;
@@ -30,35 +35,41 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  // false = Login (returning user), true = Sign Up (new account)
+  static const _blue = Color(0xFF006BD6);
+  static const _orange = Color(0xFFFF7A00);
+
   bool _isSignup = false;
   bool _otpStep = false;
   bool _hidePassword = true;
+  bool _loading = false;
+  bool _googleLoading = false;
 
-  final _identifierCtrl = TextEditingController(); // Login: Gmail OR Mobile Number
-  final _nameCtrl = TextEditingController();       // Sign Up: Full Name
-  final _emailCtrl = TextEditingController();      // Sign Up: Gmail ID
-  final _phoneCtrl = TextEditingController();      // Sign Up: 10-digit Mobile (NO SMS OTP)
+  final _identifierCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _referralCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
   final _otpFocus = FocusNode();
 
-  bool _showReferralField = false;
-  String? _referralMsg;
-  bool _referralValid = false;
-
   String _gender = 'male';
+  bool _hasReferral = false;
+  bool _referralValid = false;
+  String? _referralMsg;
+
   String _pendingEmail = '';
   String _maskedEmail = '';
   String? _devOtp;
   String? _infoMsg;
   String? _error;
-  bool _loading = false;
-  bool _googleLoading = false;
+
+  Timer? _resendTimer;
+  int _resendSec = 0;
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _identifierCtrl.dispose();
     _nameCtrl.dispose();
     _emailCtrl.dispose();
@@ -68,6 +79,23 @@ class _LoginScreenState extends State<LoginScreen> {
     _otpCtrl.dispose();
     _otpFocus.dispose();
     super.dispose();
+  }
+
+  void _startResendTimer() {
+    _resendTimer?.cancel();
+    setState(() => _resendSec = 30);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_resendSec <= 1) {
+        t.cancel();
+        setState(() => _resendSec = 0);
+      } else {
+        setState(() => _resendSec--);
+      }
+    });
   }
 
   void _switchMode(bool toSignup) {
@@ -88,15 +116,15 @@ class _LoginScreenState extends State<LoginScreen> {
       _infoMsg = null;
     });
     try {
-      await GoogleSignIn.instance.initialize();
-      final account = await GoogleSignIn.instance.authenticate();
+      await GoogleSignIn.instance.initialize().timeout(const Duration(seconds: 15));
+      final account = await GoogleSignIn.instance.authenticate().timeout(const Duration(seconds: 25));
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
         throw Exception('Google टोकन नहीं मिला।');
       }
       final credential = GoogleAuthProvider.credential(idToken: idToken);
-      final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
-      final fbToken = await userCred.user?.getIdToken(true);
+      final userCred = await FirebaseAuth.instance.signInWithCredential(credential).timeout(const Duration(seconds: 15));
+      final fbToken = await userCred.user?.getIdToken(true).timeout(const Duration(seconds: 15));
       if (fbToken == null || fbToken.isEmpty) {
         throw Exception('Firebase टोकन प्राप्त नहीं हुआ।');
       }
@@ -173,6 +201,7 @@ class _LoginScreenState extends State<LoginScreen> {
           _infoMsg = data['message']?.toString();
           if (_devOtp != null) _otpCtrl.text = _devOtp!;
         });
+        _startResendTimer();
         _otpFocus.requestFocus();
       } catch (e) {
         if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
@@ -199,6 +228,7 @@ class _LoginScreenState extends State<LoginScreen> {
           _infoMsg = data['message']?.toString();
           if (_devOtp != null) _otpCtrl.text = _devOtp!;
         });
+        _startResendTimer();
         _otpFocus.requestFocus();
       } catch (e) {
         if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
@@ -236,9 +266,7 @@ class _LoginScreenState extends State<LoginScreen> {
               gender: _gender,
               referralCode: refCode,
             );
-          } catch (_) {
-            // Non-blocking: account is already created
-          }
+          } catch (_) {}
         }
       } else {
         await widget.api.loginVerify(email: _pendingEmail, otp: otp);
@@ -267,7 +295,7 @@ class _LoginScreenState extends State<LoginScreen> {
       barrierDismissible: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           title: const Text('पासवर्ड रीसेट (Gmail OTP)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
           content: SingleChildScrollView(
             child: Column(
@@ -275,8 +303,11 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!otpSent) ...[
-                  const Text('अपना Gmail ID या मोबाइल नंबर डालें — OTP आपकी रजिस्टर्ड Gmail पर जाएगा।', style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
-                  const SizedBox(height: 10),
+                  const Text(
+                    'अपना Gmail ID या मोबाइल नंबर डालें — OTP आपकी रजिस्टर्ड Gmail पर जाएगा।',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: idCtrl,
                     decoration: const InputDecoration(
@@ -319,14 +350,17 @@ class _LoginScreenState extends State<LoginScreen> {
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करें')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF7A00),
+                backgroundColor: _orange,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: busy
                   ? null
                   : () async {
-                      setS(() { busy = true; err = null; });
+                      setS(() {
+                        busy = true;
+                        err = null;
+                      });
                       try {
                         if (!otpSent) {
                           final res = await widget.api.forgotPasswordStart(identifier: idCtrl.text.trim());
@@ -373,26 +407,30 @@ class _LoginScreenState extends State<LoginScreen> {
           Row(
             children: List.generate(6, (i) {
               final hasChar = i < value.length;
-              final isFocused = i == value.length && _otpFocus.hasFocus;
+              final isFocused = i == value.length;
               return Expanded(
-                child: Container(
-                  margin: EdgeInsets.only(right: i < 5 ? 7 : 0),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  margin: EdgeInsets.only(right: i < 5 ? 8 : 0),
+                  height: 54,
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: isFocused ? const Color(0xFF006BD6) : AppTheme.cardBorder,
-                      width: isFocused ? 1.8 : 1,
+                      color: isFocused ? _blue : (hasChar ? _blue.withValues(alpha: 0.5) : const Color(0xFFD5E2F2)),
+                      width: isFocused ? 2.0 : 1.2,
                     ),
+                    boxShadow: isFocused
+                        ? [BoxShadow(color: _blue.withValues(alpha: 0.14), blurRadius: 8, offset: const Offset(0, 2))]
+                        : null,
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     hasChar ? value[i] : '–',
                     style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: hasChar ? AppTheme.textDark : AppTheme.textMuted.withValues(alpha: 0.45),
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: hasChar ? AppTheme.textDark : AppTheme.textMuted.withValues(alpha: 0.4),
                     ),
                   ),
                 ),
@@ -416,6 +454,64 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  Widget _buildHeader(AppStrings s) {
+    return Row(
+      children: [
+        if (_otpStep || widget.onBack != null)
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: _otpStep
+                ? () => setState(() {
+                      _otpStep = false;
+                      _otpCtrl.clear();
+                      _error = null;
+                    })
+                : widget.onBack,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFDDE7F3)),
+              ),
+              child: const Icon(Icons.arrow_back_rounded, size: 20, color: AppTheme.textDark),
+            ),
+          )
+        else
+          const SizedBox(width: 40),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFDDE7F3)),
+          ),
+          child: Row(
+            children: [
+              Image.asset('assets/images/chalogo_logo.png', width: 24, height: 24, fit: BoxFit.contain),
+              const SizedBox(width: 6),
+              const Text('Chalo', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _blue)),
+              const Text('Go', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _orange)),
+            ],
+          ),
+        ),
+        const Spacer(),
+        TextButton(
+          onPressed: () => widget.api.setLanguage(s.isHi ? 'en' : 'hi'),
+          style: TextButton.styleFrom(
+            backgroundColor: Colors.white.withValues(alpha: 0.85),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            minimumSize: Size.zero,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          child: Text(s.isHi ? 'EN' : 'हिंदी', style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w800, fontSize: 12.5)),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
@@ -424,394 +520,372 @@ class _LoginScreenState extends State<LoginScreen> {
       body: LiquidGlassBackground(
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                FigmaTopBar(
-                  eyebrow: _otpStep
-                      ? '04  /  Gmail OTP सत्यापन'
-                      : (_isSignup ? '03  /  नया अकाउंट (Sign Up)' : '03  /  लॉगिन (Login)'),
-                  onBack: _otpStep
-                      ? () => setState(() {
-                            _otpStep = false;
-                            _otpCtrl.clear();
-                            _error = null;
-                          })
-                      : widget.onBack,
-                  trailing: TextButton(
-                    onPressed: () => widget.api.setLanguage(s.isHi ? 'en' : 'hi'),
-                    child: Text(
-                      s.isHi ? 'EN' : 'हिंदी',
-                      style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
+                _buildHeader(s),
+                const SizedBox(height: 18),
                 Expanded(
                   child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                width: 48,
-                                height: 48,
-                                color: Colors.white,
-                                padding: const EdgeInsets.all(4),
-                                child: Image.asset('assets/images/chalogo_logo.png', fit: BoxFit.contain),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _otpStep
-                                    ? 'Gmail OTP कोड डालें'
-                                    : (_isSignup ? 'नया अकाउंट बनाएँ' : 'अकाउंट में लॉगिन करें'),
-                                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: AppTheme.textDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-
-                        if (!_otpStep) ...[
-                          // Separate Switch: Login <-> Sign Up
-                          LiquidGlassCard(
-                            radius: 16,
-                            opacity: 0.72,
-                            padding: const EdgeInsets.all(4),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: _AuthTabBtn(
-                                    active: !_isSignup,
-                                    label: 'लॉगिन (Login)',
-                                    activeColor: const Color(0xFF006BD6),
-                                    onTap: () => _switchMode(false),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _AuthTabBtn(
-                                    active: _isSignup,
-                                    label: 'साइनअप (Sign Up)',
-                                    activeColor: const Color(0xFFFF7A00),
-                                    onTap: () => _switchMode(true),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          LiquidGlassCard(
-                            radius: 22,
-                            opacity: 0.82,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (!_isSignup) ...[
-                                  // LOGIN: Gmail OR Mobile + Password -> Gmail OTP!
-                                  TextField(
-                                    controller: _identifierCtrl,
-                                    keyboardType: TextInputType.emailAddress,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Gmail ID या मोबाइल नंबर *',
-                                      hintText: 'example@gmail.com या 9876543210',
-                                      prefixIcon: Icon(Icons.person_outline, color: AppTheme.textMuted),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  TextField(
-                                    controller: _passwordCtrl,
-                                    obscureText: _hidePassword,
-                                    decoration: InputDecoration(
-                                      labelText: 'पासवर्ड *',
-                                      prefixIcon: const Icon(Icons.lock_outline, color: AppTheme.textMuted),
-                                      suffixIcon: IconButton(
-                                        icon: Icon(_hidePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
-                                      ),
-                                    ),
-                                  ),
-                                  Align(
-                                    alignment: Alignment.centerRight,
-                                    child: TextButton(
-                                      onPressed: _openForgotPasswordDialog,
-                                      style: TextButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      child: const Text(
-                                        'पासवर्ड भूल गए? (Forgot Password?)',
-                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFFFF7A00)),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  const FigmaInfoBanner(
-                                    icon: Icons.mark_email_read_outlined,
-                                    text: 'सही पासवर्ड के बाद OTP केवल आपकी रजिस्टर्ड Gmail ID पर आएगा — उसे डालकर ही लॉगिन होगा।',
-                                  ),
-                                ] else ...[
-                                  // SIGN UP: Name + Gmail + Mobile (no SMS OTP) + Gender + Password
-                                  TextField(
-                                    controller: _nameCtrl,
-                                    decoration: const InputDecoration(
-                                      labelText: 'पूरा नाम *',
-                                      prefixIcon: Icon(Icons.person_outline, color: AppTheme.textMuted),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  TextField(
-                                    controller: _emailCtrl,
-                                    keyboardType: TextInputType.emailAddress,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Gmail / Email ID *',
-                                      hintText: 'example@gmail.com',
-                                      prefixIcon: Icon(Icons.email_outlined, color: AppTheme.textMuted),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  TextField(
-                                    controller: _phoneCtrl,
-                                    keyboardType: TextInputType.phone,
-                                    maxLength: 10,
-                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                    decoration: const InputDecoration(
-                                      labelText: 'मोबाइल नंबर (OTP ज़रूरी नहीं) *',
-                                      prefixText: '+91  ',
-                                      counterText: '',
-                                      prefixIcon: Icon(Icons.phone_outlined, color: AppTheme.textMuted),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  TextField(
-                                    controller: _passwordCtrl,
-                                    obscureText: _hidePassword,
-                                    decoration: InputDecoration(
-                                      labelText: 'नया पासवर्ड (कम से कम 6 अक्षर) *',
-                                      prefixIcon: const Icon(Icons.lock_outline, color: AppTheme.textMuted),
-                                      suffixIcon: IconButton(
-                                        icon: Icon(_hidePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const Text('लिंग (Gender) *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      for (final g in [('male', 'पुरुष'), ('female', 'महिला'), ('other', 'अन्य')])
-                                        ChoiceChip(
-                                          label: Text(g.$2),
-                                          selected: _gender == g.$1,
-                                          selectedColor: const Color(0xFFFF7A00),
-                                          labelStyle: TextStyle(
-                                            color: _gender == g.$1 ? Colors.white : AppTheme.textDark,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                          onSelected: (_) => setState(() => _gender = g.$1),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  // Referral Code Button / Field
-                                  InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () => setState(() => _showReferralField = !_showReferralField),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF0F7FF),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: const Color(0xFF006BD6).withValues(alpha: 0.25)),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.card_giftcard_rounded, color: Color(0xFFFF7A00), size: 20),
-                                          const SizedBox(width: 8),
-                                          const Expanded(
-                                            child: Text(
-                                              'रेफ़रल कोड है? (Have a Referral Code?)',
-                                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
-                                            ),
-                                          ),
-                                          Icon(
-                                            _showReferralField ? Icons.expand_less : Icons.expand_more,
-                                            color: const Color(0xFF006BD6),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (_showReferralField) ...[
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextField(
-                                            controller: _referralCtrl,
-                                            textCapitalization: TextCapitalization.characters,
-                                            decoration: const InputDecoration(
-                                              labelText: 'रेफ़रल कोड डालें (वैकल्पिक)',
-                                              hintText: 'जैसे: CHALO123',
-                                              prefixIcon: Icon(Icons.confirmation_number_outlined, color: AppTheme.textMuted),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFFFF7A00),
-                                            foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                          ),
-                                          onPressed: () async {
-                                            final code = _referralCtrl.text.trim().toUpperCase();
-                                            if (code.isEmpty) return;
-                                            try {
-                                              final r = await widget.api.validateReferralCode(code);
-                                              if (!mounted) return;
-                                              setState(() {
-                                                _referralValid = r['valid'] == true;
-                                                _referralMsg = _referralValid
-                                                    ? '✅ मान्य कोड! साइनअप पर बोनस मिलेगा।'
-                                                    : '❌ अमान्य रेफ़रल कोड।';
-                                              });
-                                            } catch (_) {
-                                              if (!mounted) return;
-                                              setState(() {
-                                                _referralValid = false;
-                                                _referralMsg = '❌ कोड जाँचा नहीं जा सका।';
-                                              });
-                                            }
-                                          },
-                                          child: const Text('लागू करें', style: TextStyle(fontWeight: FontWeight.w800)),
-                                        ),
-                                      ],
-                                    ),
-                                    if (_referralMsg != null) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        _referralMsg!,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: _referralValid ? const Color(0xFF16A34A) : AppTheme.danger,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Google Sign-In button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: OutlinedButton(
-                              onPressed: _googleLoading ? null : _signInWithGoogle,
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: Colors.white.withValues(alpha: 0.92),
-                                side: const BorderSide(color: AppTheme.cardBorder),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                              child: _googleLoading
-                                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                                  : const Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFFDB4437)),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Google अकाउंट से लॉगिन करें',
-                                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Center(
-                            child: TextButton(
-                              onPressed: () => _switchMode(!_isSignup),
-                              child: Text(
-                                _isSignup
-                                    ? 'पहले से अकाउंट है? लॉगिन करें'
-                                    : 'नए यूज़र हैं? नया अकाउंट (Sign Up) बनाएँ',
-                                style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF006BD6), fontSize: 12.5),
-                              ),
-                            ),
-                          ),
-                        ] else ...[
-                          LiquidGlassCard(
-                            radius: 22,
-                            opacity: 0.86,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '$_maskedEmail पर भेजा गया 6 अंकों का OTP कोड डालें:',
-                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.textDark),
-                                ),
-                                const SizedBox(height: 14),
-                                _buildOtpBoxes(),
-                                if (_devOtp != null) ...[
-                                  const SizedBox(height: 12),
-                                  FigmaInfoBanner(
-                                    icon: Icons.info_outline,
-                                    background: AppTheme.warningBg,
-                                    text: '${_infoMsg ?? "टेस्ट OTP"} · कोड: $_devOtp',
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-
-                        if (_error != null) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEE4E2),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, height: 1.35)),
-                          ),
-                        ],
-
-                        const SizedBox(height: 12),
-                      ],
-                    ),
+                    child: _otpStep ? _buildOtpView(s) : _buildAuthView(s),
                   ),
                 ),
-                FigmaPrimaryButton(
-                  label: _otpStep
-                      ? (_isSignup ? 'OTP सत्यापित कर अकाउंट बनाएँ' : 'OTP डालकर लॉगिन करें')
-                      : (_isSignup ? 'साइनअप करें (Gmail OTP भेजें)' : 'लॉगिन OTP मंगाएँ'),
-                  backgroundColor: _isSignup ? const Color(0xFFFF7A00) : const Color(0xFF006BD6),
-                  foregroundColor: Colors.white,
-                  loading: _loading,
-                  onPressed: _otpStep ? _verifyOtp : _submitStep1,
+                const SizedBox(height: 10),
+                if (_error != null) ...[
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEE4E2),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFDA29B)),
+                    ),
+                    child: Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    onPressed: _loading ? null : (_otpStep ? _verifyOtp : _submitStep1),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _isSignup && !_otpStep ? _orange : _blue,
+                      foregroundColor: Colors.white,
+                      elevation: 2,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: _loading
+                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                        : Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                _otpStep
+                                    ? 'Verify and continue'
+                                    : (_isSignup ? 'Proceed & Get OTP' : 'Get OTP'),
+                                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                              ),
+                              const SizedBox(width: 8),
+                              const Icon(Icons.arrow_forward_rounded, size: 19),
+                            ],
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'By continuing, you agree to our Terms & Privacy Policy',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted.withValues(alpha: 0.9)),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildAuthView(AppStrings s) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Hero Title (exact layout from reference screenshots!)
+        Text(
+          _isSignup ? 'Create your account 🚀' : "Let's you in 👋",
+          style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: AppTheme.textDark, letterSpacing: -0.4),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _isSignup
+              ? 'Complete your details to get started with ChaloGo.'
+              : 'Welcome back! Login with Gmail OTP or Google.',
+          style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(height: 16),
+
+        // Segmented Switch: Login | Sign Up
+        LiquidGlassCard(
+          radius: 16,
+          opacity: 0.8,
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            children: [
+              Expanded(
+                child: _AuthTabBtn(active: !_isSignup, label: 'लॉगिन (Login)', activeColor: _blue, onTap: () => _switchMode(false)),
+              ),
+              Expanded(
+                child: _AuthTabBtn(active: _isSignup, label: 'साइनअप (Sign Up)', activeColor: _orange, onTap: () => _switchMode(true)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        LiquidGlassCard(
+          radius: 22,
+          opacity: 0.88,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!_isSignup) ...[
+                const Text('GMAIL OR MOBILE NUMBER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _identifierCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    hintText: 'example@gmail.com या 9876543210',
+                    prefixIcon: Icon(Icons.person_outline, color: _blue),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text('PASSWORD', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _passwordCtrl,
+                  obscureText: _hidePassword,
+                  decoration: InputDecoration(
+                    hintText: 'Enter your password',
+                    prefixIcon: const Icon(Icons.lock_outline, color: _blue),
+                    suffixIcon: IconButton(
+                      icon: Icon(_hidePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                      onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _openForgotPasswordDialog,
+                    style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6), minimumSize: Size.zero),
+                    child: const Text('पासवर्ड भूल गए? (Forgot Password?)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _orange)),
+                  ),
+                ),
+              ] else ...[
+                const Text('YOUR NAME', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 5),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(hintText: 'Enter your full name', prefixIcon: Icon(Icons.person_outline, color: _blue)),
+                ),
+                const SizedBox(height: 10),
+                const Text('GMAIL ID', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 5),
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(hintText: 'example@gmail.com', prefixIcon: Icon(Icons.email_outlined, color: _blue)),
+                ),
+                const SizedBox(height: 10),
+                const Text('MOBILE NUMBER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 5),
+                TextField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 10,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    hintText: '10-digit mobile number',
+                    prefixText: '+91  ',
+                    counterText: '',
+                    prefixIcon: Icon(Icons.phone_outlined, color: _blue),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text('PASSWORD', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 5),
+                TextField(
+                  controller: _passwordCtrl,
+                  obscureText: _hidePassword,
+                  decoration: InputDecoration(
+                    hintText: 'Min 6 characters',
+                    prefixIcon: const Icon(Icons.lock_outline, color: _blue),
+                    suffixIcon: IconButton(
+                      icon: Icon(_hidePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                      onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text('GENDER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    for (final g in [('male', 'Male'), ('female', 'Female'), ('other', 'Other')])
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: g.$1 != 'other' ? 8 : 0),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(() => _gender = g.$1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              decoration: BoxDecoration(
+                                color: _gender == g.$1 ? _blue.withValues(alpha: 0.08) : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _gender == g.$1 ? _blue : const Color(0xFFD5E2F2),
+                                  width: _gender == g.$1 ? 1.8 : 1.0,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                g.$2,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _gender == g.$1 ? _blue : AppTheme.textDark,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  value: _hasReferral,
+                  onChanged: (v) => setState(() => _hasReferral = v ?? false),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: _orange,
+                  dense: true,
+                  title: const Text('Have a referral code?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                ),
+                if (_hasReferral) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _referralCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            hintText: 'CHALO123',
+                            prefixIcon: Icon(Icons.card_giftcard_rounded, color: _orange),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _orange,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          final code = _referralCtrl.text.trim().toUpperCase();
+                          if (code.isEmpty) return;
+                          try {
+                            final r = await widget.api.validateReferralCode(code);
+                            if (!mounted) return;
+                            setState(() {
+                              _referralValid = r['valid'] == true;
+                              _referralMsg = _referralValid ? '✅ मान्य कोड! बोनस लागू होगा।' : '❌ अमान्य कोड।';
+                            });
+                          } catch (_) {
+                            if (!mounted) return;
+                            setState(() {
+                              _referralValid = false;
+                              _referralMsg = '❌ कोड जाँचा नहीं जा सका।';
+                            });
+                          }
+                        },
+                        child: const Text('लागू करें', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                  if (_referralMsg != null) ...[
+                    const SizedBox(height: 5),
+                    Text(_referralMsg!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _referralValid ? const Color(0xFF16A34A) : AppTheme.danger)),
+                  ],
+                ],
+              ],
+            ],
+          ),
+        ),
+
+        if (!_isSignup) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: OutlinedButton(
+              onPressed: _googleLoading ? null : _signInWithGoogle,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.94),
+                side: const BorderSide(color: Color(0xFFD5E2F2)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              child: _googleLoading
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFFDB4437)),
+                        SizedBox(width: 4),
+                        Text('Google अकाउंट से लॉगिन करें', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildOtpView(AppStrings s) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Center(
+          child: Container(
+            width: 78,
+            height: 78,
+            decoration: BoxDecoration(
+              color: _blue.withValues(alpha: 0.10),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.verified_user_rounded, size: 42, color: _blue),
+          ),
+        ),
+        const SizedBox(height: 20),
+        const Text('Verify your code 🛡️', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
+        const SizedBox(height: 6),
+        RichText(
+          text: TextSpan(
+            style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted),
+            children: [
+              const TextSpan(text: 'Enter the 6-digit code sent to '),
+              TextSpan(text: _maskedEmail, style: const TextStyle(fontWeight: FontWeight.w800, color: _blue)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        const Text('ONE-TIME PASSCODE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+        const SizedBox(height: 10),
+        _buildOtpBoxes(),
+        if (_devOtp != null) ...[
+          const SizedBox(height: 14),
+          FigmaInfoBanner(
+            icon: Icons.info_outline,
+            background: AppTheme.warningBg,
+            text: '${_infoMsg ?? "टेस्ट OTP"} · कोड: $_devOtp',
+          ),
+        ],
+        const SizedBox(height: 18),
+        Center(
+          child: _resendSec > 0
+              ? Text('Resend OTP in ${_resendSec}s', style: const TextStyle(fontSize: 13, color: AppTheme.textMuted, fontWeight: FontWeight.w700))
+              : TextButton(
+                  onPressed: _loading ? null : _submitStep1,
+                  child: const Text("Didn't receive the code? Resend code", style: TextStyle(fontSize: 13, color: _blue, fontWeight: FontWeight.w800)),
+                ),
+        ),
+      ],
     );
   }
 }
@@ -822,12 +896,7 @@ class _AuthTabBtn extends StatelessWidget {
   final Color activeColor;
   final VoidCallback onTap;
 
-  const _AuthTabBtn({
-    required this.active,
-    required this.label,
-    required this.activeColor,
-    required this.onTap,
-  });
+  const _AuthTabBtn({required this.active, required this.label, required this.activeColor, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -835,7 +904,7 @@ class _AuthTabBtn extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 11),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           color: active ? activeColor : Colors.transparent,
@@ -843,11 +912,7 @@ class _AuthTabBtn extends StatelessWidget {
         alignment: Alignment.center,
         child: Text(
           label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: active ? Colors.white : AppTheme.textDark,
-          ),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: active ? Colors.white : AppTheme.textDark),
         ),
       ),
     );

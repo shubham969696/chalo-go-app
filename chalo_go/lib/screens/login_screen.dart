@@ -118,7 +118,11 @@ class _LoginScreenState extends State<LoginScreen> {
       _infoMsg = null;
     });
     try {
-      await GoogleSignIn.instance.initialize().timeout(const Duration(seconds: 15));
+      await GoogleSignIn.instance
+          .initialize(
+            serverClientId: '211820757148-bmsrfcv20p6nnn3bnvr9ff3sni4ttmdn.apps.googleusercontent.com',
+          )
+          .timeout(const Duration(seconds: 15));
       final account = await GoogleSignIn.instance.authenticate().timeout(const Duration(seconds: 25));
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {

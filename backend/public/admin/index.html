@@ -194,6 +194,7 @@
       <div><b>ChaloGo</b><span>Admin Control Panel</span></div>
     </div>
     <button class="nav-item active" data-tab="overview">📊 डैशबोर्ड</button>
+    <button class="nav-item" data-tab="livemap">📍 लाइव ट्रैकिंग मैप</button>
     <button class="nav-item" data-tab="users">👥 यूज़र्स और ड्राइवर</button>
     <button class="nav-item" data-tab="kyc">🪪 KYC सत्यापन <span id="kycBadge" class="nav-badge" style="display:none">0</span></button>
     <button class="nav-item" data-tab="rides">🚗 सभी राइड्स</button>
@@ -251,6 +252,7 @@ let activeTab = 'overview';
 
 const TAB_META = {
   overview: ['डैशबोर्ड', 'ChaloGo लाइव आँकड़े और हालिया गतिविधि'],
+  livemap: ['लाइव ट्रैकिंग मैप', 'ऑनलाइन ड्राइवर और सक्रिय राइड पर मौजूद ग्राहकों की लाइव लोकेशन (हर 5 सेकंड में अपडेट)'],
   users: ['यूज़र्स और ड्राइवर', 'सभी पंजीकृत ग्राहक, KYC स्थिति और ब्लॉक/अनब्लॉक'],
   kyc: ['KYC सत्यापन', 'आधार, DL, RC, बीमा और गाड़ी फ़ोटो जाँचें'],
   rides: ['सभी राइड्स', 'ड्राइवरों द्वारा पोस्ट की गई सभी यात्राएँ'],
@@ -363,7 +365,9 @@ async function loadTab(tab) {
   const content = document.getElementById('content');
   content.innerHTML = '<div class="card">डेटा लोड हो रहा है...</div>';
   try {
+    if (window._liveMapTimer) { clearInterval(window._liveMapTimer); window._liveMapTimer = null; }
     if (tab === 'overview') return await renderOverview(content);
+    if (tab === 'livemap') return await renderLiveMap(content);
     if (tab === 'users') return await renderUsers(content);
     if (tab === 'kyc') return await renderKyc(content);
     if (tab === 'rides') return await renderRides(content);
@@ -1194,6 +1198,114 @@ async function renderSettings(el) {
       toast('किराया दरें लाइव अपडेट हो गईं! ✅');
     } catch (ex) { toast(ex.message, true); }
   });
+}
+
+async function renderLiveMap(el) {
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">ऑनलाइन ड्राइवर (GPS)</div><div class="kpi-val" id="lmDrivers">0</div><div class="kpi-sub">लाइव मैप पर</div></div>
+      <div class="kpi"><div class="kpi-label">सक्रिय राइड्स</div><div class="kpi-val" id="lmRides">0</div><div class="kpi-sub">कस्टमर + ड्राइवर लाइव</div></div>
+      <div class="kpi"><div class="kpi-label">आखिरी अपडेट</div><div class="kpi-val" style="font-size:16px;" id="lmTime">—</div><div class="kpi-sub">हर 5 सेकंड में ऑटो-रिफ्रेश</div></div>
+    </div>
+    <div class="card" style="padding:12px;">
+      <div id="adminLiveMap" style="width:100%;height:480px;border-radius:16px;overflow:hidden;border:1px solid var(--border);"></div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;font-weight:700;color:var(--muted);">
+        <span>🟢 ऑनलाइन ड्राइवर</span>
+        <span>🟠 सक्रिय राइड कस्टमर</span>
+        <span>🔵 सक्रिय राइड ड्राइवर</span>
+        <span>➖ कस्टमर-ड्राइवर कनेक्शन लाइन</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>🚨 सक्रिय राइड्स (तुरंत सहायता / कॉल)</h2></div>
+      <div id="lmActiveList">लोड हो रहा है...</div>
+    </div>`;
+
+  const map = L.map('adminLiveMap').setView([27.1767, 81.1489], 7);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    attribution: '© Esri / OSM',
+  }).addTo(map);
+  const layerGroup = L.layerGroup().addTo(map);
+  let fittedOnce = false;
+
+  async function refresh() {
+    if (!document.getElementById('adminLiveMap')) return;
+    try {
+      const data = await api('/api/admin/live-tracking');
+      const drivers = data.onlineDrivers || [];
+      const rides = data.activeRides || [];
+      document.getElementById('lmDrivers').textContent = drivers.length;
+      document.getElementById('lmRides').textContent = rides.length;
+      document.getElementById('lmTime').textContent = new Date(data.updatedAt).toLocaleTimeString('en-IN');
+
+      layerGroup.clearLayers();
+      const bounds = [];
+
+      drivers.forEach((d) => {
+        if (d.lat == null || d.lng == null) return;
+        const ll = [Number(d.lat), Number(d.lng)];
+        bounds.push(ll);
+        const color = d.isOnline ? '#16a34a' : '#64748b';
+        L.circleMarker(ll, { radius: 9, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 })
+          .bindPopup(`<b>🚗 ${esc(d.name || 'Driver')}</b><br/>फ़ोन: <a href="tel:${esc(d.phone)}">${esc(d.phone || '—')}</a><br/>वाहन: ${esc(d.vehicleName || d.vehicleType || '—')} (${esc(d.vehicleNumber || '')})<br/>स्थिति: ${d.isOnline ? '🟢 ऑनलाइन' : '⚪ ऑफ़लाइन'}<br/>अपडेट: ${fmtDate(d.updatedAt)}`)
+          .addTo(layerGroup);
+      });
+
+      const listEl = document.getElementById('lmActiveList');
+      if (rides.length === 0) {
+        listEl.innerHTML = '<p style="color:var(--muted);font-size:13px;">अभी कोई सक्रिय राइड नहीं है।</p>';
+      } else {
+        listEl.innerHTML = `<div class="table-wrap"><table><thead><tr><th>कस्टमर</th><th>ड्राइवर</th><th>रूट</th><th>किराया</th><th>स्थिति</th><th>संपर्क</th></tr></thead><tbody>${
+          rides.map((r) => `<tr>
+            <td><b>${esc(r.customerName || 'Customer')}</b><br/><small>${esc(r.customerPhone || '')}</small></td>
+            <td><b>${esc(r.driverName || 'Driver')}</b><br/><small>${esc(r.driverPhone || '')}</small></td>
+            <td><small>${esc(r.fromLocation || '—')} → ${esc(r.toLocation || '—')}</small></td>
+            <td><b>₹${esc(r.totalFare || 0)}</b></td>
+            <td>${pill(r.status)}</td>
+            <td>
+              ${r.customerPhone ? `<a class="btn-sm" href="tel:${esc(r.customerPhone)}">📞 कस्टमर</a>` : ''}
+              ${r.driverPhone ? `<a class="btn-sm" href="tel:${esc(r.driverPhone)}" style="margin-left:4px;">📞 ड्राइवर</a>` : ''}
+            </td>
+          </tr>`).join('')
+        }</tbody></table></div>`;
+      }
+
+      rides.forEach((r) => {
+        const cOk = r.customerLat != null && r.customerLng != null;
+        const dOk = r.driverLat != null && r.driverLng != null;
+        if (cOk) {
+          const cll = [Number(r.customerLat), Number(r.customerLng)];
+          bounds.push(cll);
+          L.circleMarker(cll, { radius: 10, color: '#fff', weight: 2.5, fillColor: '#ff7a00', fillOpacity: 0.98 })
+            .bindPopup(`<b>🟠 कस्टमर: ${esc(r.customerName || 'Customer')}</b><br/>फ़ोन: <a href="tel:${esc(r.customerPhone)}">${esc(r.customerPhone || '—')}</a><br/>राइड: ${esc(r.status)} · ₹${esc(r.totalFare || 0)}<br/>अपडेट: ${fmtDate(r.customerUpdatedAt)}`)
+            .addTo(layerGroup);
+        }
+        if (dOk) {
+          const dll = [Number(r.driverLat), Number(r.driverLng)];
+          bounds.push(dll);
+          L.circleMarker(dll, { radius: 10, color: '#fff', weight: 2.5, fillColor: '#005bea', fillOpacity: 0.98 })
+            .bindPopup(`<b>🔵 ड्राइवर: ${esc(r.driverName || 'Driver')}</b><br/>फ़ोन: <a href="tel:${esc(r.driverPhone)}">${esc(r.driverPhone || '—')}</a><br/>राइड: ${esc(r.status)} · ₹${esc(r.totalFare || 0)}<br/>अपडेट: ${fmtDate(r.driverUpdatedAt)}`)
+            .addTo(layerGroup);
+        }
+        if (cOk && dOk) {
+          L.polyline([[Number(r.customerLat), Number(r.customerLng)], [Number(r.driverLat), Number(r.driverLng)]], {
+            color: '#005bea', weight: 3, dashArray: '6,6',
+          }).addTo(layerGroup);
+        }
+      });
+
+      if (!fittedOnce && bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+        fittedOnce = true;
+      }
+    } catch (e) {
+      toast('लाइव ट्रैकिंग त्रुटि: ' + e.message, true);
+    }
+  }
+
+  await refresh();
+  window._liveMapTimer = setInterval(refresh, 5000);
 }
 
 if (token) showApp();

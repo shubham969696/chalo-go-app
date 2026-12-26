@@ -40,8 +40,13 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();      // Sign Up: Gmail ID
   final _phoneCtrl = TextEditingController();      // Sign Up: 10-digit Mobile (NO SMS OTP)
   final _passwordCtrl = TextEditingController();
+  final _referralCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
   final _otpFocus = FocusNode();
+
+  bool _showReferralField = false;
+  String? _referralMsg;
+  bool _referralValid = false;
 
   String _gender = 'male';
   String _pendingEmail = '';
@@ -59,6 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
+    _referralCtrl.dispose();
     _otpCtrl.dispose();
     _otpFocus.dispose();
     super.dispose();
@@ -222,6 +228,14 @@ class _LoginScreenState extends State<LoginScreen> {
           password: _passwordCtrl.text,
           otp: otp,
         );
+        final refCode = _referralCtrl.text.trim().toUpperCase();
+        if (refCode.isNotEmpty) {
+          try {
+            await widget.api.applyReferral(code: refCode);
+          } catch (_) {
+            // Non-blocking: account is already created
+          }
+        }
       } else {
         await widget.api.loginVerify(email: _pendingEmail, otp: otp);
       }
@@ -476,6 +490,95 @@ class _LoginScreenState extends State<LoginScreen> {
                                         ),
                                     ],
                                   ),
+                                  const SizedBox(height: 12),
+                                  // Referral Code Button / Field
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => setState(() => _showReferralField = !_showReferralField),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF0F7FF),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: const Color(0xFF006BD6).withValues(alpha: 0.25)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.card_giftcard_rounded, color: Color(0xFFFF7A00), size: 20),
+                                          const SizedBox(width: 8),
+                                          const Expanded(
+                                            child: Text(
+                                              'रेफ़रल कोड है? (Have a Referral Code?)',
+                                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF006BD6)),
+                                            ),
+                                          ),
+                                          Icon(
+                                            _showReferralField ? Icons.expand_less : Icons.expand_more,
+                                            color: const Color(0xFF006BD6),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (_showReferralField) ...[
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _referralCtrl,
+                                            textCapitalization: TextCapitalization.characters,
+                                            decoration: const InputDecoration(
+                                              labelText: 'रेफ़रल कोड डालें (वैकल्पिक)',
+                                              hintText: 'जैसे: CHALO123',
+                                              prefixIcon: Icon(Icons.confirmation_number_outlined, color: AppTheme.textMuted),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFFFF7A00),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                          ),
+                                          onPressed: () async {
+                                            final code = _referralCtrl.text.trim().toUpperCase();
+                                            if (code.isEmpty) return;
+                                            try {
+                                              final r = await widget.api.validateReferral(code);
+                                              if (!mounted) return;
+                                              setState(() {
+                                                _referralValid = r['valid'] == true;
+                                                _referralMsg = _referralValid
+                                                    ? '✅ मान्य कोड! साइनअप पर बोनस मिलेगा।'
+                                                    : '❌ अमान्य रेफ़रल कोड।';
+                                              });
+                                            } catch (_) {
+                                              if (!mounted) return;
+                                              setState(() {
+                                                _referralValid = false;
+                                                _referralMsg = '❌ कोड जाँचा नहीं जा सका।';
+                                              });
+                                            }
+                                          },
+                                          child: const Text('लागू करें', style: TextStyle(fontWeight: FontWeight.w800)),
+                                        ),
+                                      ],
+                                    ),
+                                    if (_referralMsg != null) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _referralMsg!,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: _referralValid ? const Color(0xFF16A34A) : AppTheme.danger,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ],
                               ],
                             ),

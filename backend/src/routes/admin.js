@@ -922,6 +922,51 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, deleted: popDel[1] } };
   }
 
+  // GET /api/admin/live-tracking — Live map of all online drivers & active rides (customer + driver GPS)
+  if (method === 'GET' && pathname === '/api/admin/live-tracking') {
+    requireAdmin(db, req);
+    const onlineDrivers = db.prepare(`
+      SELECT u.id, u.name, u.phone, u.driver_online AS isOnline,
+             u.vehicle_type AS vehicleType, u.vehicle_name AS vehicleName, u.vehicle_number AS vehicleNumber,
+             l.lat, l.lng, l.updated_at AS updatedAt
+      FROM users u
+      LEFT JOIN live_locations l ON l.user_id = u.id
+      WHERE (u.driver_online = 1 OR u.role_flags LIKE '%driver%')
+        AND l.lat IS NOT NULL AND l.lng IS NOT NULL
+      ORDER BY l.updated_at DESC
+      LIMIT 200
+    `).all();
+
+    const activeRides = db.prepare(`
+      SELECT b.id AS bookingId, b.ride_id AS rideId, b.status, b.total_fare AS totalFare,
+             b.passenger_id AS customerId, cu.name AS customerName, cu.phone AS customerPhone,
+             cl.lat AS customerLat, cl.lng AS customerLng, cl.updated_at AS customerUpdatedAt,
+             r.driver_id AS driverId, du.name AS driverName, du.phone AS driverPhone,
+             dl.lat AS driverLat, dl.lng AS driverLng, dl.updated_at AS driverUpdatedAt,
+             r.from_location AS fromLocation, r.to_location AS toLocation,
+             r.from_lat AS fromLat, r.from_lng AS fromLng, r.to_lat AS toLat, r.to_lng AS toLng
+      FROM bookings b
+      JOIN rides r ON r.id = b.ride_id
+      LEFT JOIN users cu ON cu.id = b.passenger_id
+      LEFT JOIN users du ON du.id = r.driver_id
+      LEFT JOIN live_locations cl ON cl.user_id = b.passenger_id
+      LEFT JOIN live_locations dl ON dl.user_id = r.driver_id
+      WHERE b.status IN ('confirmed', 'accepted', 'arrived', 'started', 'in_progress')
+      ORDER BY b.created_at DESC
+      LIMIT 100
+    `).all();
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        updatedAt: new Date().toISOString(),
+        onlineDrivers,
+        activeRides,
+      },
+    };
+  }
+
   // POST /api/admin/settings — Update Fare Rates & Commission live (persisted in SQLite!)
   if (method === 'POST' && pathname === '/api/admin/settings') {
     const admin = requireAdmin(db, req);

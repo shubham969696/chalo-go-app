@@ -725,7 +725,12 @@ class _CustomerShellState extends State<CustomerShell> {
                   _pTile(Icons.notifications_outlined, 'Notifications', () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationsScreen(api: widget.api)))),
                   _pTile(Icons.report_problem_outlined, 'Claims', () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api)))),
                   _pTile(Icons.settings_outlined, 'Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileManageScreen(api: widget.api)))),
-                  _pTile(Icons.two_wheeler_rounded, 'Switch to Driver Partner Mode', widget.onSwitchToDriver),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.logout_rounded, color: AppTheme.danger),
+                    title: const Text('Sign Out', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.danger)),
+                    onTap: () => widget.api.handleSessionExpired(),
+                  ),
                 ],
               ),
             ),

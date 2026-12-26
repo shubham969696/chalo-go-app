@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../services/api_service.dart';
 import '../../services/notification_service.dart';
@@ -95,12 +96,12 @@ class _DriverOrdersPoolScreenState extends State<DriverOrdersPoolScreen> {
                         child: _requests.isEmpty
                             ? ListView(
                                 padding: const EdgeInsets.all(24),
-                                children: [
-                                  const SizedBox(height: 60),
+                                children: const [
+                                  SizedBox(height: 60),
                                   LiquidGlassCard(
                                     radius: 22,
                                     opacity: 0.92,
-                                    child: const Column(
+                                    child: Column(
                                       children: [
                                         Icon(Icons.radar_rounded, size: 54, color: Color(0xFF0052CC)),
                                         SizedBox(height: 12),
@@ -446,4 +447,246 @@ class _DriverRateCardScreenState extends State<DriverRateCardScreen> {
           ],
         ),
       );
+}
+
+/// Real Driver Settings Screen (Language toggle, Notification sound test, About, Sign Out).
+class DriverSettingsScreen extends StatefulWidget {
+  final ApiService api;
+  const DriverSettingsScreen({super.key, required this.api});
+
+  @override
+  State<DriverSettingsScreen> createState() => _DriverSettingsScreenState();
+}
+
+class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
+  Future<void> _confirmSignOut() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Sign Out?', style: TextStyle(fontWeight: FontWeight.w900)),
+        content: const Text('क्या आप अपने Driver Partner खाते से बाहर निकलना (Sign Out) चाहते हैं?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('नहीं')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await widget.api.handleSessionExpired();
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isHi = widget.api.language == 'hi';
+    return Scaffold(
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+            children: [
+              FigmaTopBar(eyebrow: 'Settings', onBack: () => Navigator.pop(context)),
+              const SizedBox(height: 12),
+              LiquidGlassCard(
+                radius: 20,
+                opacity: 0.94,
+                child: Column(
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFEAF3FF),
+                        child: Icon(Icons.translate_rounded, color: Color(0xFF0052CC)),
+                      ),
+                      title: const Text('App Language', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: Text(isHi ? 'हिंदी (Hindi)' : 'English'),
+                      trailing: Switch(
+                        value: isHi,
+                        activeThumbColor: const Color(0xFF0052CC),
+                        onChanged: (v) async {
+                          await widget.api.setLanguage(v ? 'hi' : 'en');
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFEAF3FF),
+                        child: Icon(Icons.notifications_active_rounded, color: Color(0xFF0052CC)),
+                      ),
+                      title: const Text('Test Ride Alert Sound', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: const Text('Play ChaloGo horn sound'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => NotificationService.playBookingHornAlert(
+                        title: 'ChaloGo Ride Alert Test',
+                        body: 'Your notification sound is working properly!',
+                      ),
+                    ),
+                    const Divider(),
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        backgroundColor: Color(0xFFD8F5E3),
+                        child: Icon(Icons.verified_user_rounded, color: Color(0xFF16A34A)),
+                      ),
+                      title: Text('App Version', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: Text('ChaloGo Partner v1.0.0'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: OutlinedButton.icon(
+                  onPressed: _confirmSignOut,
+                  icon: const Icon(Icons.logout_rounded, color: AppTheme.danger),
+                  label: const Text('Sign Out', style: TextStyle(color: AppTheme.danger, fontSize: 16, fontWeight: FontWeight.w900)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppTheme.danger, width: 1.4),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Real Driver Refer & Earn Screen showing personal referral code + Share/Copy.
+class DriverReferScreen extends StatelessWidget {
+  final String referralCode;
+  const DriverReferScreen({super.key, required this.referralCode});
+
+  @override
+  Widget build(BuildContext context) {
+    final code = referralCode.isNotEmpty ? referralCode : 'CHALOGO';
+    return Scaffold(
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            child: Column(
+              children: [
+                FigmaTopBar(eyebrow: 'Refer & Earn', onBack: () => Navigator.pop(context)),
+                const SizedBox(height: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: const LinearGradient(colors: [Color(0xFF042B66), Color(0xFF0052CC)]),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.card_giftcard_rounded, color: Colors.amberAccent, size: 56),
+                      const SizedBox(height: 10),
+                      const Text('Invite Friends & Earn Bonus', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 6),
+                      const Text('Share your referral code with other riders and drivers.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(code, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 2.5, color: Color(0xFF0052CC))),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FigmaPrimaryButton(
+                  label: 'Copy Referral Code',
+                  backgroundColor: const Color(0xFF0052CC),
+                  foregroundColor: Colors.white,
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: 'Join ChaloGo using my referral code: $code'));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Referral code copied!'), backgroundColor: Color(0xFF16A34A)),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Real Driver Incentives Progress Screen based on actual completed rides.
+class DriverIncentivesScreen extends StatelessWidget {
+  final int todayRides;
+  final int totalCompleted;
+  const DriverIncentivesScreen({super.key, required this.todayRides, required this.totalCompleted});
+
+  @override
+  Widget build(BuildContext context) {
+    final goals = [
+      (title: 'Complete 5 Rides Today', done: todayRides, target: 5, bonus: '₹100'),
+      (title: 'Complete 10 Rides Today', done: todayRides, target: 10, bonus: '₹250'),
+      (title: 'Complete 25 Total Rides', done: totalCompleted, target: 25, bonus: '₹500'),
+    ];
+    return Scaffold(
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            children: [
+              FigmaTopBar(eyebrow: 'Incentives & Bonuses', onBack: () => Navigator.pop(context)),
+              const SizedBox(height: 14),
+              ...goals.map(
+                (g) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: LiquidGlassCard(
+                    radius: 20,
+                    opacity: 0.94,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(child: Text(g.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF0B254B)))),
+                            FigmaPill(label: '+${g.bonus}', background: const Color(0xFFD8F5E3), foreground: const Color(0xFF0C6B37)),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: (g.done / g.target).clamp(0.0, 1.0),
+                            minHeight: 8,
+                            backgroundColor: const Color(0xFFE3ECF8),
+                            valueColor: const AlwaysStoppedAnimation(Color(0xFF16A34A)),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text('${g.done} / ${g.target} rides completed', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

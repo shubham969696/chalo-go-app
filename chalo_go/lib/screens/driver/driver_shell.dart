@@ -228,6 +228,45 @@ class _DriverShellState extends State<DriverShell> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    // Live Online / Offline Status Bar right below the header!
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 240),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: _isOnline ? const Color(0xFFE6F9EE) : const Color(0xFFFFECEB),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _isOnline ? const Color(0xFF16A34A) : const Color(0xFFE53935),
+                          width: 1.3,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _isOnline ? const Color(0xFF16A34A) : const Color(0xFFE53935),
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              _isOnline
+                                  ? 'ONLINE — Ready to receive incoming ride requests'
+                                  : 'OFFLINE — Turn Online switch ON to receive rides',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w900,
+                                color: _isOnline ? const Color(0xFF0C6B37) : const Color(0xFFB71C1C),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 12),
 
                     // Location Permission Warning Card (matches reference!)
@@ -751,12 +790,12 @@ class _DriverShellState extends State<DriverShell> {
               title: 'FINANCE & EARNINGS',
               items: [
                 _MenuItem(Icons.account_balance_wallet_outlined, const Color(0xFF16A34A), 'Earnings & Withdraw', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverWithdrawalsScreen(api: widget.api, totalEarnings: (_metrics['totalEarnings'] as num?)?.toDouble() ?? 0)))),
-                _MenuItem(Icons.emoji_events_outlined, const Color(0xFFE53935), 'Incentives', () => _showInfo('Incentives', 'Daily targets & bonuses set by Admin appear here.')),
+                _MenuItem(Icons.emoji_events_outlined, const Color(0xFFE53935), 'Incentives', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverIncentivesScreen(todayRides: (_metrics['todayRides'] as num?)?.toInt() ?? 0, totalCompleted: (_metrics['totalCompleted'] as num?)?.toInt() ?? 0)))),
                 _MenuItem(Icons.assignment_late_outlined, const Color(0xFF00897B), 'Claims', () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api)))),
                 _MenuItem(Icons.payments_outlined, const Color(0xFF0288D1), 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
                 _MenuItem(Icons.history_rounded, const Color(0xFF5E35B1), 'Payment History', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
                 _MenuItem(Icons.list_alt_rounded, const Color(0xFFFF7A00), 'Rate Card', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverRateCardScreen(api: widget.api)))),
-                _MenuItem(Icons.card_giftcard_rounded, const Color(0xFF0052CC), 'Refer & Earn', () => _showInfo('Refer & Earn', 'Your Referral Code: ${_profile['referralCode'] ?? '—'}')),
+                _MenuItem(Icons.card_giftcard_rounded, const Color(0xFF0052CC), 'Refer & Earn', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverReferScreen(referralCode: _profile['referralCode']?.toString() ?? '')))),
               ],
             ),
             const SizedBox(height: 12),
@@ -764,10 +803,25 @@ class _DriverShellState extends State<DriverShell> {
               title: 'PREFERENCES',
               items: [
                 _MenuItem(Icons.notifications_outlined, const Color(0xFF0052CC), 'Notifications', () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationsScreen(api: widget.api)))),
+                _MenuItem(Icons.settings_outlined, const Color(0xFF0B254B), 'Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverSettingsScreen(api: widget.api)))),
                 _MenuItem(Icons.verified_user_outlined, const Color(0xFF16A34A), 'KYC Documents', () => Navigator.push(context, MaterialPageRoute(builder: (_) => KycDocumentsScreen(api: widget.api)))),
                 _MenuItem(Icons.support_agent_rounded, const Color(0xFFFF7A00), 'Support', () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api)))),
-                _MenuItem(Icons.swap_horiz_rounded, const Color(0xFF0B254B), 'Switch to Customer Mode', widget.onSwitchToCustomer),
               ],
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: _confirmSignOut,
+                icon: const Icon(Icons.logout_rounded, color: AppTheme.danger),
+                label: const Text('Sign Out', style: TextStyle(color: AppTheme.danger, fontSize: 15.5, fontWeight: FontWeight.w900)),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFFF3C6C6), width: 1.4),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
             ),
           ],
         ),
@@ -775,15 +829,26 @@ class _DriverShellState extends State<DriverShell> {
     );
   }
 
-  void _showInfo(String title, String body) {
-    showDialog<void>(
+  Future<void> _confirmSignOut() async {
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
-        content: Text(body),
-        actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Sign Out?', style: TextStyle(fontWeight: FontWeight.w900)),
+        content: const Text('क्या आप अपने Driver Partner खाते से बाहर निकलना (Sign Out) चाहते हैं?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('नहीं')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sign Out'),
+          ),
+        ],
       ),
     );
+    if (ok == true) {
+      await widget.api.handleSessionExpired();
+    }
   }
 }
 

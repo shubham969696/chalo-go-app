@@ -264,6 +264,28 @@ class ApiService extends ChangeNotifier {
     return data['needsProfile'] == true || data['isNewUser'] == true;
   }
 
+  Future<Map<String, dynamic>> forgotPasswordStart({required String identifier}) async {
+    return _post('/api/auth/forgot-password/start', {'identifier': identifier});
+  }
+
+  Future<void> forgotPasswordReset({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/auth/forgot-password/reset', {
+      'email': email,
+      'otp': otp,
+      'newPassword': newPassword,
+    });
+    token = data['token']?.toString();
+    user = UserProfile.fromJson((data['user'] as Map).cast<String, dynamic>());
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null) await prefs.setString(_tokenKey, token!);
+    demoMode = false;
+    notifyListeners();
+  }
+
   // ---------- SEPARATE SIGN UP & 2-STEP LOGIN (Email/Phone + Password -> Mandatory Gmail OTP) ----------
   Future<Map<String, dynamic>> signupStart({
     required String name,

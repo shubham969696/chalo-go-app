@@ -225,6 +225,79 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     };
   }
 
+  // POST /api/auth/forgot-password/start — Send OTP to registered Gmail so user can reset password
+  if (method === 'POST' && pathname === '/api/auth/forgot-password/start') {
+    const identifier = String(body.identifier || body.email || body.phone || '').trim();
+    if (!identifier) {
+      throw new HttpError(400, 'कृपया अपना Gmail ID या मोबाइल नंबर दर्ज करें।', 'missing_identifier');
+    }
+
+    let user = null;
+    if (identifier.includes('@')) {
+      user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(identifier.toLowerCase());
+    } else {
+      const normalized = normalizePhone(identifier);
+      if (normalized) {
+        user = db.prepare('SELECT * FROM users WHERE phone = ?').get(normalized);
+      }
+    }
+    if (!user) {
+      throw new HttpError(404, 'यह अकाउंट नहीं मिला। पहले नया अकाउंट (Sign Up) बनाएँ।', 'account_not_found');
+    }
+    if (!user.email) {
+      throw new HttpError(400, 'इस अकाउंट से कोई Gmail ID नहीं जुड़ी है।', 'email_missing');
+    }
+
+    const sent = await issueEmailOtp(user.email.toLowerCase());
+    const payload = {
+      ok: true,
+      email: user.email.toLowerCase(),
+      maskedEmail: maskEmail(user.email),
+      expiresAt: sent.expiresAt,
+      emailSent: sent.emailSent,
+      message: sent.emailSent
+        ? `${maskEmail(user.email)} पर पासवर्ड रीसेट OTP भेजा गया है।`
+        : 'Gmail SMTP सेट होने तक पायलट टेस्ट OTP नीचे दिया गया है।',
+    };
+    if (!sent.emailSent) payload.devOtp = sent.code;
+    return { status: 200, payload };
+  }
+
+  // POST /api/auth/forgot-password/reset — Verify Gmail OTP, set new password, and log user in
+  if (method === 'POST' && pathname === '/api/auth/forgot-password/reset') {
+    const email = String(body.email || '').trim().toLowerCase();
+    const otp = String(body.otp || '').trim();
+    const newPassword = String(body.newPassword || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
+      throw new HttpError(400, 'सही Email और 6 अंकों का OTP दर्ज करें।', 'invalid_otp_input');
+    }
+    if (newPassword.length < 6) {
+      throw new HttpError(400, 'नया पासवर्ड कम से कम 6 अक्षरों का रखें।', 'weak_password');
+    }
+
+    consumeValidEmailOtp(email, otp);
+
+    const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+    if (!user) throw new HttpError(404, 'अकाउंट नहीं मिला।', 'account_not_found');
+
+    const newHash = hashPassword(newPassword);
+    db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+      .run(newHash, new Date().toISOString(), user.id);
+
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    const session = createSessionForUser(updated, body.deviceInfo || 'android-forgot-reset');
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        token: session.token,
+        expiresAt: session.expiresAt,
+        user: sanitizeUser(updated),
+        message: 'पासवर्ड बदल दिया गया और लॉगिन सफल हुआ!',
+      },
+    };
+  }
+
   // POST /api/auth/firebase-login — Real Firebase Phone Auth ID Token verification
   if (method === 'POST' && pathname === '/api/auth/firebase-login') {
     const idToken = String(body.idToken || '').trim();

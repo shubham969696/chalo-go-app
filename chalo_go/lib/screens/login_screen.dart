@@ -252,6 +252,118 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _openForgotPasswordDialog() async {
+    final idCtrl = TextEditingController(text: _identifierCtrl.text.trim());
+    final otpCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    bool otpSent = false;
+    bool busy = false;
+    String pendingEmail = '';
+    String? msg;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('पासवर्ड रीसेट (Gmail OTP)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!otpSent) ...[
+                  const Text('अपना Gmail ID या मोबाइल नंबर डालें — OTP आपकी रजिस्टर्ड Gmail पर जाएगा।', style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: idCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Gmail ID या मोबाइल नंबर',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                  ),
+                ] else ...[
+                  if (msg != null)
+                    Text(msg!, style: const TextStyle(fontSize: 12.5, color: Color(0xFF16A34A), fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: otpCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: const InputDecoration(
+                      labelText: 'Gmail OTP (6 अंक)',
+                      counterText: '',
+                      prefixIcon: Icon(Icons.pin_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'नया पासवर्ड (कम से कम 6 अक्षर)',
+                      prefixIcon: Icon(Icons.lock_reset_outlined),
+                    ),
+                  ),
+                ],
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!, style: const TextStyle(color: AppTheme.danger, fontSize: 12, fontWeight: FontWeight.w700)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करें')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF7A00),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setS(() { busy = true; err = null; });
+                      try {
+                        if (!otpSent) {
+                          final res = await widget.api.forgotPasswordStart(identifier: idCtrl.text.trim());
+                          pendingEmail = res['email']?.toString() ?? idCtrl.text.trim();
+                          msg = res['message']?.toString();
+                          final dev = res['devOtp']?.toString();
+                          if (dev != null) otpCtrl.text = dev;
+                          setS(() => otpSent = true);
+                        } else {
+                          await widget.api.forgotPasswordReset(
+                            email: pendingEmail,
+                            otp: otpCtrl.text.trim(),
+                            newPassword: passCtrl.text,
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (mounted) widget.onSuccess();
+                        }
+                      } catch (e) {
+                        setS(() => err = e.toString().replaceFirst('Exception: ', ''));
+                      } finally {
+                        if (ctx.mounted) setS(() => busy = false);
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : Text(otpSent ? 'रीसेट करें व लॉगिन करें' : 'OTP भेजें', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      ),
+    );
+    idCtrl.dispose();
+    otpCtrl.dispose();
+    passCtrl.dispose();
+  }
+
   Widget _buildOtpBoxes() {
     final value = _otpCtrl.text;
     return GestureDetector(
@@ -425,7 +537,22 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 10),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: _openForgotPasswordDialog,
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        'पासवर्ड भूल गए? (Forgot Password?)',
+                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFFFF7A00)),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
                                   const FigmaInfoBanner(
                                     icon: Icons.mark_email_read_outlined,
                                     text: 'सही पासवर्ड के बाद OTP केवल आपकी रजिस्टर्ड Gmail ID पर आएगा — उसे डालकर ही लॉगिन होगा।',

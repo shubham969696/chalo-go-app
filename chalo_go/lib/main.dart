@@ -46,7 +46,7 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
 
   Future<void> _bootstrap() async {
     try {
-      await Firebase.initializeApp();
+      await Firebase.initializeApp().timeout(const Duration(seconds: 4));
       _api.firebaseReady = true;
     } catch (_) {
       _api.firebaseReady = false;
@@ -54,10 +54,12 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
     final prefs = await SharedPreferences.getInstance();
     _langSelected = prefs.getBool(_langDoneKey) ?? false;
     _selectedRole = prefs.getString(_roleKey);
-    await _api.init();
+    try {
+      await _api.init().timeout(const Duration(seconds: 6));
+    } catch (_) {}
     if (_selectedRole == 'driver' && _api.token != null && _api.user != null) {
       try {
-        final dp = await _api.fetchDriverProfile();
+        final dp = await _api.fetchDriverProfile().timeout(const Duration(seconds: 5));
         _driverProfileDone = (dp['city']?.toString() ?? '').isNotEmpty;
         _driverDashboardOpen = dp['verificationStatus'] == 'approved';
       } catch (_) {}

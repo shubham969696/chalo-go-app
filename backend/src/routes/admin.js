@@ -825,31 +825,47 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     if (body.confirm !== 'RESET_ALL_USERS') {
       throw new HttpError(400, 'पुष्टि के लिए RESET_ALL_USERS भेजें।', 'confirm_required');
     }
-    runTransaction(db, () => {
-      for (const tbl of [
-        'profile_change_requests',
-        'withdrawal_requests',
-        'driver_profiles',
-        'ride_requests',
-        'notification_dismissals',
-        'notification_reads',
-        'notifications',
-        'ride_bookings',
-        'ride_stops',
-        'rides',
-        'parcels',
-        'disputes',
-        'documents',
-        'vehicles',
-        'sessions',
-      ]) {
-        try {
-          db.prepare(`DELETE FROM ${tbl}`).run();
-        } catch (_) {}
-      }
-      db.prepare("DELETE FROM users WHERE id != 'admin-root' AND is_admin = 0").run();
-      writeAudit(db, { actorId: admin.id, action: 'admin.reset_test_data', entityType: 'system', entityId: 'all' });
-    });
+    db.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      runTransaction(db, () => {
+        for (const tbl of [
+          'profile_change_requests',
+          'withdrawal_requests',
+          'driver_profiles',
+          'ride_requests',
+          'notification_dismissals',
+          'notification_reads',
+          'notifications',
+          'call_signals',
+          'call_sessions',
+          'chat_messages',
+          'live_locations',
+          'parcel_proofs',
+          'payments',
+          'wallet_ledger',
+          'ratings',
+          'device_tokens',
+          'email_otps',
+          'otp_codes',
+          'ride_bookings',
+          'ride_stops',
+          'rides',
+          'parcels',
+          'disputes',
+          'documents',
+          'vehicles',
+          'sessions',
+        ]) {
+          try {
+            db.prepare(`DELETE FROM ${tbl}`).run();
+          } catch (_) {}
+        }
+        db.prepare("DELETE FROM users WHERE id != 'admin-root' AND is_admin = 0").run();
+        writeAudit(db, { actorId: admin.id, action: 'admin.reset_test_data', entityType: 'system', entityId: 'all' });
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
     return { status: 200, payload: { ok: true, message: 'सभी पुराने यूज़र और टेस्ट डेटा साफ़ कर दिए गए! अब नया डेटा शुरू होगा।' } };
   }
 

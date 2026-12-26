@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../models/models.dart';
 import '../../services/api_service.dart';
 import '../../services/call_service.dart';
 import '../../services/location_service.dart';
@@ -14,6 +15,7 @@ import '../kyc_documents_screen.dart';
 import '../notifications_screen.dart';
 import '../profile_manage_screen.dart';
 import '../wallet_screen.dart';
+import 'driver_extras.dart';
 import 'driver_id_card_screen.dart';
 import 'driver_verification_screen.dart';
 
@@ -44,6 +46,7 @@ class _DriverShellState extends State<DriverShell> {
   Map<String, dynamic> _metrics = {};
   Map<String, dynamic>? _activeRide;
   List<Map<String, dynamic>> _openRequests = [];
+  List<RideBookingModel> _driverHistory = [];
   Timer? _refreshTimer;
 
   @override
@@ -81,7 +84,9 @@ class _DriverShellState extends State<DriverShell> {
     if (!silent && mounted) setState(() => _loading = true);
     try {
       final dash = await widget.api.fetchDriverDashboard();
+      final bookings = await widget.api.fetchRideBookings().catchError((_) => <RideBookingModel>[]);
       if (!mounted) return;
+      final myId = widget.api.user?.id ?? '';
       setState(() {
         _profile = (dash['profile'] as Map?)?.cast<String, dynamic>() ?? {};
         _metrics = (dash['metrics'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -89,6 +94,7 @@ class _DriverShellState extends State<DriverShell> {
         _openRequests = ((dash['openRequests'] as List?) ?? [])
             .map((e) => (e as Map).cast<String, dynamic>())
             .toList();
+        _driverHistory = bookings.where((b) => b.driverId == myId).toList();
         _isOnline = _profile['isOnline'] == true;
       });
     } catch (_) {} finally {
@@ -314,10 +320,22 @@ class _DriverShellState extends State<DriverShell> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Orders & Requests Pool Card (matches reference!)
+                    // Orders & Requests Pool Card (taps open live auto-refreshing Orders Pool!)
                     LiquidGlassCard(
                       radius: 20,
                       opacity: 0.94,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DriverOrdersPoolScreen(
+                            api: widget.api,
+                            onAccepted: () {
+                              _load();
+                              setState(() => _index = 1);
+                            },
+                          ),
+                        ),
+                      ),
                       child: Row(
                         children: [
                           Container(
@@ -566,8 +584,13 @@ class _DriverShellState extends State<DriverShell> {
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: ((_metrics['totalCompleted'] as num?)?.toInt() ?? 0) == 0 && _myRidesFilter == 0
-                  ? Center(
+              child: Builder(
+                builder: (_) {
+                  final filtered = _driverHistory
+                      .where((b) => _myRidesFilter == 0 ? b.status == 'completed' : b.status == 'cancelled')
+                      .toList();
+                  if (filtered.isEmpty) {
+                    return Center(
                       child: Padding(
                         padding: const EdgeInsets.all(28),
                         child: Column(
@@ -582,16 +605,48 @@ class _DriverShellState extends State<DriverShell> {
                             const SizedBox(height: 14),
                             const Text('No Rides History', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
                             const SizedBox(height: 6),
-                            const Text(
-                              'You do not have any completed rides in your log yet.',
+                            Text(
+                              _myRidesFilter == 0
+                                  ? 'You do not have any completed rides in your log yet.'
+                                  : 'You do not have any cancelled rides.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                              style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
                             ),
                           ],
                         ),
                       ),
-                    )
-                  : BookingsScreen(api: widget.api),
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, i) {
+                      final b = filtered[i];
+                      return LiquidGlassCard(
+                        radius: 18,
+                        opacity: 0.92,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(child: Text(b.riderName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
+                                Text('₹${b.providerEarning.round()}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF16A34A))),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text('${b.pickupName} → ${b.dropName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 4),
+                            Text('Seats: ${b.seatsRequested}  •  ${b.paymentStatus.toUpperCase()}  •  ${b.status.toUpperCase()}', style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted)),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -695,12 +750,12 @@ class _DriverShellState extends State<DriverShell> {
             _SectionCard(
               title: 'FINANCE & EARNINGS',
               items: [
-                _MenuItem(Icons.account_balance_wallet_outlined, const Color(0xFF16A34A), 'Earnings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
+                _MenuItem(Icons.account_balance_wallet_outlined, const Color(0xFF16A34A), 'Earnings & Withdraw', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverWithdrawalsScreen(api: widget.api, totalEarnings: (_metrics['totalEarnings'] as num?)?.toDouble() ?? 0)))),
                 _MenuItem(Icons.emoji_events_outlined, const Color(0xFFE53935), 'Incentives', () => _showInfo('Incentives', 'Daily targets & bonuses set by Admin appear here.')),
                 _MenuItem(Icons.assignment_late_outlined, const Color(0xFF00897B), 'Claims', () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api)))),
                 _MenuItem(Icons.payments_outlined, const Color(0xFF0288D1), 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
                 _MenuItem(Icons.history_rounded, const Color(0xFF5E35B1), 'Payment History', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
-                _MenuItem(Icons.list_alt_rounded, const Color(0xFFFF7A00), 'Rate Card', () => _showInfo('Rate Card', 'Base Fare: ₹${ApiService.liveRideBaseFare.round()}  |  Commission: ${(ApiService.liveCommissionRate * 100).round()}%')),
+                _MenuItem(Icons.list_alt_rounded, const Color(0xFFFF7A00), 'Rate Card', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverRateCardScreen(api: widget.api)))),
                 _MenuItem(Icons.card_giftcard_rounded, const Color(0xFF0052CC), 'Refer & Earn', () => _showInfo('Refer & Earn', 'Your Referral Code: ${_profile['referralCode'] ?? '—'}')),
               ],
             ),

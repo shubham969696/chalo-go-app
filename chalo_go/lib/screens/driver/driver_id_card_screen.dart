@@ -4,8 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/figma_widgets.dart';
 
-/// Digital ChaloGo Partner ID Card with Logo, Photo, Partner ID, Vehicle Number,
-/// Joining Date, ACTIVE badge, Partner Type pill, and Share/Copy action!
+/// Digital ChaloGo Partner ID Card (reference layout in ChaloGo blue/white/orange theme).
 class DriverIdCardScreen extends StatelessWidget {
   final Map<String, dynamic> profile;
 
@@ -39,10 +38,11 @@ class DriverIdCardScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             child: Column(
               children: [
-                FigmaTopBar(eyebrow: 'ChaloGo Partner ID Card', onBack: () => Navigator.pop(context)),
+                FigmaTopBar(eyebrow: 'ChaloGo ID Card', onBack: () => Navigator.pop(context)),
                 const SizedBox(height: 22),
                 Container(
                   width: double.infinity,
+                  padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(28),
                     gradient: const LinearGradient(
@@ -52,102 +52,94 @@ class DriverIdCardScreen extends StatelessWidget {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF0047B3).withValues(alpha: 0.36),
-                        blurRadius: 28,
+                        color: const Color(0xFF0047B3).withValues(alpha: 0.34),
+                        blurRadius: 26,
                         offset: const Offset(0, 12),
                       ),
                     ],
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                              child: Image.asset('assets/images/chalogo_logo.png', fit: BoxFit.contain),
-                            ),
-                            const SizedBox(width: 10),
-                            const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('ChaloGo', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
-                                Text('PARTNER ID CARD', style: TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 1.4, fontWeight: FontWeight.w700)),
-                              ],
-                            ),
-                            const Spacer(),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: active ? const Color(0xFF22C55E) : const Color(0xFFFFB020),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Text(
-                                active ? 'ACTIVE' : 'REVIEW',
-                                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        CircleAvatar(
-                          radius: 52,
-                          backgroundColor: Colors.white,
-                          child: CircleAvatar(
-                            radius: 48,
-                            backgroundColor: const Color(0xFFEAF3FF),
-                            backgroundImage: avatar,
-                            child: avatar == null ? const Icon(Icons.person_rounded, size: 48, color: Color(0xFF0052CC)) : null,
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                            child: Image.asset('assets/images/chalogo_logo.png', fit: BoxFit.contain),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          name,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFF7A00),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '$svc PARTNER',
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 0.8),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                          ),
-                          child: Column(
+                          const SizedBox(width: 10),
+                          const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _IdRow(label: 'Partner ID', value: partnerId),
-                              _IdRow(label: 'Phone', value: phone),
-                              _IdRow(label: 'Vehicle No.', value: plate),
-                              _IdRow(label: 'Joining Date', value: joined),
+                              Text('ChaloGo', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                              Text('ChaloGo PARTNER', style: TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 1.2, fontWeight: FontWeight.w700)),
                             ],
                           ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: active ? const Color(0xFF22C55E) : const Color(0xFFFFB020),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              active ? 'ACTIVE' : 'REVIEW',
+                              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      CircleAvatar(
+                        radius: 52,
+                        backgroundColor: Colors.white,
+                        child: CircleAvatar(
+                          radius: 48,
+                          backgroundColor: const Color(0xFFEAF3FF),
+                          backgroundImage: avatar,
+                          child: avatar == null ? const Icon(Icons.person_rounded, size: 48, color: Color(0xFF0052CC)) : null,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        name.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 0.6),
+                      ),
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                        decoration: BoxDecoration(color: const Color(0xFFFF7A00), borderRadius: BorderRadius.circular(18)),
+                        child: Text('$svc Partner', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900)),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                        ),
+                        child: Column(
+                          children: [
+                            _IdRow(label: 'PARTNER ID', value: partnerId),
+                            _IdRow(label: 'PHONE', value: phone),
+                            _IdRow(label: 'VEHICLE NO.', value: plate),
+                            _IdRow(label: 'JOINED', value: joined),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'This is a digital identity card representing your active partner status with ChaloGo. Please display this to security/customers if asked.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted, height: 1.4),
                 ),
                 const Spacer(),
                 Row(
@@ -157,11 +149,11 @@ class DriverIdCardScreen extends StatelessWidget {
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: 'ChaloGo Partner ID: $partnerId\nName: $name\nVehicle: $plate\nPhone: $phone'));
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('ID Card विवरण कॉपी हो गया!'), backgroundColor: AppTheme.emerald),
+                            const SnackBar(content: Text('ID Card details copied!'), backgroundColor: AppTheme.emerald),
                           );
                         },
-                        icon: const Icon(Icons.copy_rounded),
-                        label: const Text('Copy / Save'),
+                        icon: const Icon(Icons.download_rounded),
+                        label: const Text('Save / Copy'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -171,7 +163,7 @@ class DriverIdCardScreen extends StatelessWidget {
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: 'ChaloGo Verified Partner\n$name ($partnerId) — $svc Partner | $plate'));
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('शेयर करने के लिए ID तैयार व कॉपी की गई!')),
+                            const SnackBar(content: Text('ID ready to share!')),
                           );
                         },
                         icon: const Icon(Icons.share_rounded),
@@ -201,7 +193,7 @@ class _IdRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
           Text(value, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w900)),
         ],
       ),

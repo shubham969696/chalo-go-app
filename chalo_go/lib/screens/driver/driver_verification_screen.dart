@@ -7,9 +7,11 @@ import '../../widgets/figma_widgets.dart';
 import '../help_safety_screen.dart';
 import 'driver_vehicle_setup_screen.dart';
 
-/// Driver Verification Process Hub:
-/// Shows live progress bar under profile, Vehicle Details Upload, DL, RC, Aadhaar/PAN,
-/// clear status badges (Pending / Under Review / Approved / Rejected), and Need Help?
+/// Verification Center (reference layout in ChaloGo blue/white/orange theme):
+/// - Top Verification Progress card (`X of 5 Completed`)
+/// - 5 cards: Vehicle Details, Driving License, Photo and name, RC Number, Aadhaar or PAN card
+/// - Need Help? card -> Contact Support
+/// - Bottom Sign Out button
 class DriverVerificationScreen extends StatefulWidget {
   final ApiService api;
   final VoidCallback onOpenDashboard;
@@ -51,7 +53,7 @@ class _DriverVerificationScreenState extends State<DriverVerificationScreen> {
   }
 
   Future<void> _uploadDoc(String docType, String title, String hint) async {
-    final numCtrl = TextEditingController();
+    final numCtrl = TextEditingController(text: _docs[docType]?['docNumber']?.toString() ?? '');
     String? imgUri;
     await showModalBottomSheet<void>(
       context: context,
@@ -89,7 +91,7 @@ class _DriverVerificationScreenState extends State<DriverVerificationScreen> {
                           }
                         },
                         icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                        label: const Text('कैमरा'),
+                        label: const Text('Camera'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -103,14 +105,14 @@ class _DriverVerificationScreenState extends State<DriverVerificationScreen> {
                           }
                         },
                         icon: const Icon(Icons.photo_library_rounded, size: 18),
-                        label: const Text('गैलरी'),
+                        label: const Text('Gallery'),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 FigmaPrimaryButton(
-                  label: 'अपलोड करें (Submit)',
+                  label: 'Save & Upload',
                   backgroundColor: const Color(0xFF0052CC),
                   foregroundColor: Colors.white,
                   onPressed: () async {
@@ -128,193 +130,280 @@ class _DriverVerificationScreenState extends State<DriverVerificationScreen> {
     );
   }
 
-  Widget _badge(String status) {
+  Widget _statusPill(String status) {
     switch (status) {
       case 'approved':
       case 'verified':
-        return const FigmaPill(label: 'Approved ✓', background: Color(0xFFD8F5E3), foreground: Color(0xFF0C6B37));
+        return const FigmaPill(label: '● Verified', background: Color(0xFFD8F5E3), foreground: Color(0xFF0C6B37));
       case 'under_review':
       case 'pending':
         return const FigmaPill(label: 'Under Review', background: Color(0xFFFFF3CD), foreground: Color(0xFF8A5300));
       case 'rejected':
         return const FigmaPill(label: 'Rejected', background: Color(0xFFFEE4E2), foreground: AppTheme.danger);
       default:
-        return const FigmaPill(label: 'Upload', background: Color(0xFFE6F0FF), foreground: Color(0xFF0052CC));
+        return const FigmaPill(label: 'Not uploaded', background: Color(0xFFEEF2F7), foreground: Color(0xFF526782));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isHi = widget.api.language == 'hi';
     final hasVehicle = (_profile['numberPlate']?.toString() ?? '').isNotEmpty;
     final hasDl = _docs.containsKey('driving_license');
+    final hasPhotoName = (_profile['name']?.toString() ?? '').isNotEmpty && (_profile['photoUrl']?.toString() ?? '').isNotEmpty;
     final hasRc = _docs.containsKey('rc');
     final hasId = _docs.containsKey('identity');
-    final completed = [hasVehicle, hasDl, hasRc, hasId].where((e) => e).length;
-    final progress = completed / 4.0;
+
+    final completed = [hasVehicle, hasDl, hasPhotoName, hasRc, hasId].where((e) => e).length;
+    final progress = completed / 5.0;
     final vStatus = _profile['verificationStatus']?.toString() ?? 'pending';
 
     return Scaffold(
       body: LiquidGlassBackground(
         child: SafeArea(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF6B00)))
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
-                    children: [
-                      Text(
-                        isHi ? 'वेरिफ़िकेशन प्रक्रिया' : 'Verification Process',
-                        style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: Color(0xFF0B254B)),
-                      ),
-                      const SizedBox(height: 6),
-                      LiquidGlassCard(
-                        radius: 20,
-                        opacity: 0.90,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            children: [
+              // Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text('Verification Center', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                    ),
+                    IconButton(
+                      onPressed: () async {
+                        await widget.api.setLanguage(widget.api.language == 'hi' ? 'en' : 'hi');
+                        setState(() {});
+                      },
+                      style: IconButton.styleFrom(backgroundColor: Colors.white),
+                      icon: const Icon(Icons.translate_rounded, color: Color(0xFF0052CC), size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFF0052CC)))
+                    : RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  isHi ? 'पूरा हुआ: $completed / 4 स्टेप' : 'Completed: $completed / 4 steps',
-                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-                                ),
-                                _badge(vStatus),
-                              ],
+                            // Verification Progress Card
+                            LiquidGlassCard(
+                              radius: 22,
+                              opacity: 0.94,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text('Verification Progress', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                                        const SizedBox(height: 10),
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(10),
+                                          child: LinearProgressIndicator(
+                                            value: progress,
+                                            minHeight: 8,
+                                            backgroundColor: const Color(0xFFE3ECF8),
+                                            valueColor: const AlwaysStoppedAnimation(Color(0xFF0052CC)),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        RichText(
+                                          text: TextSpan(
+                                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900),
+                                            children: [
+                                              TextSpan(text: '$completed ', style: const TextStyle(color: Color(0xFF0052CC))),
+                                              TextSpan(text: 'of 5 Completed', style: const TextStyle(color: Color(0xFF0B254B))),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        const Text('Upload remaining documents to activate your account.', style: TextStyle(fontSize: 11.5, color: AppTheme.textMuted)),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Container(
+                                    width: 62,
+                                    height: 62,
+                                    decoration: BoxDecoration(color: const Color(0xFFEAF3FF), borderRadius: BorderRadius.circular(18)),
+                                    child: const Icon(Icons.fact_check_rounded, color: Color(0xFF0052CC), size: 32),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+
+                            // 5 Checklist Cards
+                            _VerifyCard(
+                              icon: Icons.two_wheeler_rounded,
+                              title: 'Vehicle Details',
+                              subtitle: hasVehicle ? '${_profile['vehicleName']} • ${_profile['numberPlate']}' : 'Vehicle details not submitted',
+                              statusWidget: _statusPill(hasVehicle ? vStatus : 'missing'),
+                              actionLabel: hasVehicle ? 'View >' : 'Upload >',
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => DriverVehicleSetupScreen(api: widget.api, initialProfile: _profile)),
+                                );
+                                _load();
+                              },
                             ),
                             const SizedBox(height: 10),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: LinearProgressIndicator(
-                                value: progress,
-                                minHeight: 9,
-                                backgroundColor: const Color(0xFFE3ECF8),
-                                valueColor: const AlwaysStoppedAnimation(Color(0xFF16A34A)),
+                            _VerifyCard(
+                              icon: Icons.credit_card_rounded,
+                              title: 'Driving License',
+                              subtitle: _docs['driving_license']?['docNumber']?.toString() ?? 'DL not submitted',
+                              statusWidget: _statusPill(_docs['driving_license']?['status']?.toString() ?? 'missing'),
+                              actionLabel: hasDl ? 'View >' : 'Upload >',
+                              onTap: () => _uploadDoc('driving_license', 'Driving License (DL)', 'DL Number'),
+                            ),
+                            const SizedBox(height: 10),
+                            _VerifyCard(
+                              icon: Icons.person_outline_rounded,
+                              title: 'Photo and name',
+                              subtitle: hasPhotoName ? '${_profile['name']}' : 'Profile photo and name pending',
+                              statusWidget: _statusPill(hasPhotoName ? 'verified' : 'missing'),
+                              actionLabel: hasPhotoName ? 'View >' : 'Upload >',
+                              onTap: () {},
+                            ),
+                            const SizedBox(height: 10),
+                            _VerifyCard(
+                              icon: Icons.description_rounded,
+                              title: 'RC Number',
+                              subtitle: _docs['rc']?['docNumber']?.toString() ?? 'RC not submitted',
+                              statusWidget: _statusPill(_docs['rc']?['status']?.toString() ?? 'missing'),
+                              actionLabel: hasRc ? 'View >' : 'Upload >',
+                              onTap: () => _uploadDoc('rc', 'Vehicle RC', 'RC / Vehicle Number'),
+                            ),
+                            const SizedBox(height: 10),
+                            _VerifyCard(
+                              icon: Icons.badge_rounded,
+                              title: 'Aadhaar or PAN card',
+                              subtitle: _docs['identity']?['docNumber']?.toString() ?? 'Document not submitted',
+                              statusWidget: _statusPill(_docs['identity']?['status']?.toString() ?? 'missing'),
+                              actionLabel: hasId ? 'View >' : 'Upload >',
+                              onTap: () => _uploadDoc('identity', 'Aadhaar or PAN Card', 'Aadhaar or PAN Number'),
+                            ),
+                            const SizedBox(height: 12),
+
+                            // Need Help? Card
+                            LiquidGlassCard(
+                              radius: 18,
+                              opacity: 0.94,
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api))),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(color: const Color(0xFFEAF3FF), borderRadius: BorderRadius.circular(13)),
+                                    child: const Icon(Icons.headset_mic_rounded, color: Color(0xFF0052CC)),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Need Help?', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                                        Text('Our team usually verifies documents within 24 hours.', style: TextStyle(fontSize: 11.2, color: AppTheme.textMuted)),
+                                      ],
+                                    ),
+                                  ),
+                                  const Text('Contact Support >', style: TextStyle(fontSize: 11.8, fontWeight: FontWeight.w900, color: Color(0xFF0052CC))),
+                                ],
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      _StepTile(
-                        icon: Icons.two_wheeler_rounded,
-                        title: isHi ? 'वाहन जानकारी (Vehicle Details)' : 'Vehicle Details Upload',
-                        subtitle: hasVehicle
-                            ? '${_profile['vehicleName']} • ${_profile['numberPlate']}'
-                            : (isHi ? 'सर्विस, नंबर प्लेट और गाड़ी फ़ोटो' : 'Service, plate & vehicle photo'),
-                        statusWidget: _badge(hasVehicle ? vStatus : 'missing'),
-                        onTap: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => DriverVehicleSetupScreen(api: widget.api, initialProfile: _profile),
-                            ),
-                          );
-                          _load();
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      _StepTile(
-                        icon: Icons.credit_card_rounded,
-                        title: isHi ? 'ड्राइविंग लाइसेंस (DL)' : 'Driving License (DL)',
-                        subtitle: _docs['driving_license']?['docNumber']?.toString() ?? (isHi ? 'DL नंबर और फ़ोटो अपलोड करें' : 'Upload DL photo & number'),
-                        statusWidget: _badge(_docs['driving_license']?['status']?.toString() ?? 'missing'),
-                        onTap: () => _uploadDoc('driving_license', 'ड्राइविंग लाइसेंस (DL)', 'DL नंबर'),
-                      ),
-                      const SizedBox(height: 10),
-                      _StepTile(
-                        icon: Icons.description_rounded,
-                        title: isHi ? 'RC नंबर व फ़ोटो' : 'RC Number & Photo',
-                        subtitle: _docs['rc']?['docNumber']?.toString() ?? (isHi ? 'गाड़ी का RC कागज़ अपलोड करें' : 'Upload vehicle RC'),
-                        statusWidget: _badge(_docs['rc']?['status']?.toString() ?? 'missing'),
-                        onTap: () => _uploadDoc('rc', 'वाहन RC', 'RC / गाड़ी नंबर'),
-                      ),
-                      const SizedBox(height: 10),
-                      _StepTile(
-                        icon: Icons.badge_rounded,
-                        title: isHi ? 'आधार या PAN कार्ड' : 'Aadhaar or PAN Card',
-                        subtitle: _docs['identity']?['docNumber']?.toString() ?? (isHi ? 'पहचान पत्र की फ़ोटो अपलोड करें' : 'Upload ID proof'),
-                        statusWidget: _badge(_docs['identity']?['status']?.toString() ?? 'missing'),
-                        onTap: () => _uploadDoc('identity', 'आधार / PAN कार्ड', 'आधार या PAN नंबर'),
-                      ),
-                      const SizedBox(height: 18),
-                      FigmaPrimaryButton(
-                        label: vStatus == 'approved'
-                            ? (isHi ? 'ड्राइवर डैशबोर्ड खोलें →' : 'Open Driver Dashboard →')
-                            : (isHi ? 'डैशबोर्ड देखें (Status)' : 'View Dashboard'),
-                        backgroundColor: const Color(0xFF0052CC),
-                        foregroundColor: Colors.white,
-                        onPressed: widget.onOpenDashboard,
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api)),
-                        ),
-                        icon: const Icon(Icons.support_agent_rounded, color: Color(0xFFFF6B00)),
-                        label: Text(
-                          isHi ? 'मदद चाहिए? (Need Help)' : 'Need Help?',
-                          style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF0B254B)),
+              ),
+              // Bottom Action Buttons
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                child: Column(
+                  children: [
+                    FigmaPrimaryButton(
+                      label: vStatus == 'approved' ? 'Open Driver Dashboard  →' : 'View Driver Dashboard',
+                      backgroundColor: const Color(0xFF0052CC),
+                      foregroundColor: Colors.white,
+                      onPressed: widget.onOpenDashboard,
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => widget.api.handleSessionExpired(),
+                        icon: const Icon(Icons.logout_rounded, color: AppTheme.danger, size: 19),
+                        label: const Text('Sign Out', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w900)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFFF3C6C6)),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _StepTile extends StatelessWidget {
+class _VerifyCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
   final Widget statusWidget;
+  final String actionLabel;
   final VoidCallback onTap;
 
-  const _StepTile({
+  const _VerifyCard({
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.statusWidget,
+    required this.actionLabel,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return LiquidGlassCard(
-      radius: 20,
-      opacity: 0.88,
+      radius: 18,
+      opacity: 0.94,
+      padding: const EdgeInsets.all(13),
       onTap: onTap,
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFF0052CC).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: const Color(0xFF0052CC), size: 24),
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: const Color(0xFFEAF3FF), borderRadius: BorderRadius.circular(13)),
+            child: Icon(icon, color: const Color(0xFF0052CC), size: 22),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
                 const SizedBox(height: 2),
-                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.8, color: AppTheme.textMuted)),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.2, color: AppTheme.textMuted)),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           statusWidget,
+          const SizedBox(width: 8),
+          Text(actionLabel, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF0052CC))),
         ],
       ),
     );

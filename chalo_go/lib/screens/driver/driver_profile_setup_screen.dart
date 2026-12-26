@@ -5,8 +5,12 @@ import '../../services/api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/figma_widgets.dart';
 
-/// Driver Partner Profile Setup:
-/// Name, DOB, Mobile Number, Gender, City, optional Referral Code, and live FRONT-CAMERA Selfie!
+/// Driver Partner Profile Setup (reference layout in ChaloGo blue/white/orange theme):
+/// - Why we need your profile card
+/// - Profile Photo card w/ front-camera live selfie & Pending/Uploaded badge
+/// - Full Name, locked Phone Number, side-by-side DOB + Gender, City
+/// - Optional "I have a referral code" checkbox w/ live validation
+/// - Tips for a great profile + Save & Continue + security footer
 class DriverProfileSetupScreen extends StatefulWidget {
   final ApiService api;
   final VoidCallback onSaved;
@@ -49,6 +53,16 @@ class _DriverProfileSetupScreenState extends State<DriverProfileSetupScreen> {
     _loadExisting();
   }
 
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _dobCtrl.dispose();
+    _phoneCtrl.dispose();
+    _cityCtrl.dispose();
+    _refCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadExisting() async {
     try {
       final p = await widget.api.fetchDriverProfile();
@@ -79,12 +93,14 @@ class _DriverProfileSetupScreenState extends State<DriverProfileSetupScreen> {
   Future<void> _pickDob() async {
     final d = await showDatePicker(
       context: context,
-      initialDate: DateTime(1998, 1, 1),
+      initialDate: DateTime(1998, 8, 15),
       firstDate: DateTime(1950),
       lastDate: DateTime.now().subtract(const Duration(days: 365 * 18)),
     );
     if (d != null && mounted) {
-      setState(() => _dobCtrl.text = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+      setState(() {
+        _dobCtrl.text = '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+      });
     }
   }
 
@@ -96,8 +112,8 @@ class _DriverProfileSetupScreenState extends State<DriverProfileSetupScreen> {
       if (!mounted) return;
       setState(() {
         _refStatus = res['valid'] == true
-            ? '✅ मान्य कोड (${res['referrerName']})'
-            : '❌ ${res['message'] ?? 'अमान्य कोड'}';
+            ? '✅ Valid code (${res['referrerName']})'
+            : '❌ ${res['message'] ?? 'Invalid code'}';
       });
     } catch (_) {}
   }
@@ -132,148 +148,312 @@ class _DriverProfileSetupScreenState extends State<DriverProfileSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isHi = widget.api.language == 'hi';
+    final hasPhoto = _selfieDataUri != null && _selfieDataUri!.isNotEmpty;
     ImageProvider? avatar;
-    if (_selfieDataUri != null && _selfieDataUri!.startsWith('data:image')) {
+    if (hasPhoto && _selfieDataUri!.startsWith('data:image')) {
       try {
         avatar = MemoryImage(base64Decode(_selfieDataUri!.split(',').last));
       } catch (_) {}
-    } else if (_selfieDataUri != null && _selfieDataUri!.startsWith('http')) {
+    } else if (hasPhoto && _selfieDataUri!.startsWith('http')) {
       avatar = NetworkImage(_selfieDataUri!);
     }
 
     return Scaffold(
       body: LiquidGlassBackground(
         child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 26),
+          child: Column(
             children: [
-              Text(
-                isHi ? 'ड्राइवर प्रोफ़ाइल सेटअप' : 'Driver Profile Setup',
-                style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: Color(0xFF0B254B)),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                isHi ? 'सामने के कैमरे से अपनी साफ़ सेल्फी और जानकारी भरें' : 'Add your live selfie & details',
-                style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
-              ),
-              const SizedBox(height: 18),
-              Center(
-                child: GestureDetector(
-                  onTap: _takeFrontSelfie,
-                  child: Stack(
-                    children: [
-                      CircleAvatar(
-                        radius: 54,
-                        backgroundColor: const Color(0xFFEAF3FF),
-                        backgroundImage: avatar,
-                        child: avatar == null
-                            ? const Icon(Icons.camera_front_rounded, size: 42, color: Color(0xFF0052CC))
-                            : null,
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFF6B00),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2.5),
-                          ),
-                          child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Center(
-                child: Text(
-                  isHi ? 'सेल्फी लेने के लिए टैप करें (Front Camera)' : 'Tap to take live selfie',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0052CC)),
-                ),
-              ),
-              const SizedBox(height: 18),
-              LiquidGlassCard(
-                radius: 22,
-                opacity: 0.90,
+              // Clean Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextField(controller: _nameCtrl, decoration: InputDecoration(labelText: isHi ? 'पूरा नाम *' : 'Full Name *')),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _dobCtrl,
-                      readOnly: true,
-                      onTap: _pickDob,
-                      decoration: InputDecoration(
-                        labelText: isHi ? 'जन्मतिथि (DOB) *' : 'Date of Birth *',
-                        suffixIcon: const Icon(Icons.calendar_today_rounded, size: 18),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _phoneCtrl,
-                      readOnly: _phoneCtrl.text.isNotEmpty,
-                      keyboardType: TextInputType.phone,
-                      decoration: InputDecoration(labelText: isHi ? 'मोबाइल नंबर' : 'Mobile Number'),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: _gender,
-                      decoration: InputDecoration(labelText: isHi ? 'लिंग (Gender)' : 'Gender'),
-                      items: [
-                        DropdownMenuItem(value: 'male', child: Text(isHi ? 'पुरुष (Male)' : 'Male')),
-                        DropdownMenuItem(value: 'female', child: Text(isHi ? 'महिला (Female)' : 'Female')),
-                        DropdownMenuItem(value: 'other', child: Text(isHi ? 'अन्य (Other)' : 'Other')),
-                      ],
-                      onChanged: (v) => setState(() => _gender = v ?? 'male'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(controller: _cityCtrl, decoration: InputDecoration(labelText: isHi ? 'शहर (City) *' : 'City *')),
-                    const SizedBox(height: 10),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _hasRef,
-                      onChanged: (v) => setState(() => _hasRef = v == true),
-                      title: Text(
-                        isHi ? 'मेरे पास रेफरल कोड है (I have a referral code)' : 'I have a referral code',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    if (_hasRef) ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _refCtrl,
-                              textCapitalization: TextCapitalization.characters,
-                              decoration: const InputDecoration(labelText: 'Referral Code'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(onPressed: _validateRef, child: const Text('जाँचें')),
-                        ],
-                      ),
-                      if (_refStatus != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(_refStatus!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                        ),
-                    ],
+                    const Text('Profile Setup', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                    const SizedBox(height: 2),
+                    Text('Complete your profile to get verified', style: TextStyle(fontSize: 12.5, color: Colors.blueGrey.shade600)),
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
-              FigmaPrimaryButton(
-                label: isHi ? 'सेव करें और आगे बढ़ें →' : 'Save & Continue →',
-                backgroundColor: const Color(0xFFFF6B00),
-                foregroundColor: Colors.white,
-                loading: _saving,
-                onPressed: _save,
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  children: [
+                    // "Why we need your profile?" info banner
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF3FF),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFCCE2FF)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13)),
+                            child: const Icon(Icons.verified_user_rounded, color: Color(0xFF0052CC), size: 24),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Why we need your profile?', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                                SizedBox(height: 2),
+                                Text('This helps riders know who they are riding with and builds trust.', style: TextStyle(fontSize: 11.5, color: Color(0xFF425B7D))),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Profile Photo Card (front-camera selfie)
+                    LiquidGlassCard(
+                      radius: 20,
+                      opacity: 0.94,
+                      onTap: _takeFrontSelfie,
+                      child: Row(
+                        children: [
+                          Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 34,
+                                backgroundColor: const Color(0xFFEAF3FF),
+                                backgroundImage: avatar,
+                                child: avatar == null
+                                    ? const Icon(Icons.person_rounded, size: 36, color: Color(0xFF0052CC))
+                                    : null,
+                              ),
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0052CC),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white, width: 2),
+                                  ),
+                                  child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Text('Profile Photo', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                                    const SizedBox(width: 8),
+                                    FigmaPill(
+                                      label: hasPhoto ? 'Uploaded ✓' : 'Pending',
+                                      background: hasPhoto ? const Color(0xFFD8F5E3) : const Color(0xFFFFF3CD),
+                                      foreground: hasPhoto ? const Color(0xFF0C6B37) : const Color(0xFF8A5300),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                const Text(
+                                  'Use a clear selfie of your face. Avoid sunglasses or hats.',
+                                  style: TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded, color: Color(0xFF0052CC)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Main Form Card
+                    LiquidGlassCard(
+                      radius: 20,
+                      opacity: 0.94,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextField(
+                            controller: _nameCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'FULL NAME *',
+                              hintText: 'Enter Your Name',
+                              prefixIcon: Icon(Icons.person_outline_rounded, color: Color(0xFF0052CC)),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _phoneCtrl,
+                            readOnly: _phoneCtrl.text.isNotEmpty,
+                            keyboardType: TextInputType.phone,
+                            decoration: InputDecoration(
+                              labelText: 'PHONE NUMBER',
+                              prefixIcon: const Icon(Icons.phone_outlined, color: Color(0xFF0052CC)),
+                              suffixIcon: _phoneCtrl.text.isNotEmpty
+                                  ? const Icon(Icons.lock_outline_rounded, size: 18, color: AppTheme.textMuted)
+                                  : null,
+                            ),
+                          ),
+                          if (_phoneCtrl.text.isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4, left: 4),
+                              child: Text('You cannot change your phone number', style: TextStyle(fontSize: 10.8, color: AppTheme.textMuted)),
+                            ),
+                          const SizedBox(height: 12),
+                          // Side-by-side DOB + Gender
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _dobCtrl,
+                                  readOnly: true,
+                                  onTap: _pickDob,
+                                  decoration: const InputDecoration(
+                                    labelText: 'DATE OF BIRTH *',
+                                    hintText: 'DD-MM-YYYY',
+                                    suffixIcon: Icon(Icons.calendar_today_rounded, size: 17),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: _gender,
+                                  decoration: const InputDecoration(labelText: 'GENDER *'),
+                                  items: const [
+                                    DropdownMenuItem(value: 'male', child: Text('Male')),
+                                    DropdownMenuItem(value: 'female', child: Text('Female')),
+                                    DropdownMenuItem(value: 'other', child: Text('Other')),
+                                  ],
+                                  onChanged: (v) => setState(() => _gender = v ?? 'male'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _cityCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'CITY *',
+                              hintText: 'Enter your operating city',
+                              prefixIcon: Icon(Icons.location_on_outlined, color: Color(0xFF0052CC)),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 5, left: 4),
+                            child: Row(
+                              children: [
+                                Icon(Icons.shield_outlined, size: 14, color: Color(0xFF16A34A)),
+                                SizedBox(width: 5),
+                                Text('Select the city where you usually operate.', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Referral Code Card
+                    LiquidGlassCard(
+                      radius: 18,
+                      opacity: 0.94,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Column(
+                        children: [
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            activeColor: const Color(0xFF0052CC),
+                            value: _hasRef,
+                            onChanged: (v) => setState(() => _hasRef = v == true),
+                            title: const Text('I have a referral code', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                          ),
+                          if (_hasRef) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _refCtrl,
+                                      textCapitalization: TextCapitalization.characters,
+                                      decoration: const InputDecoration(labelText: 'Referral Code'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(onPressed: _validateRef, child: const Text('Verify')),
+                                ],
+                              ),
+                            ),
+                            if (_refStatus != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(_refStatus!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Tips for a great profile
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFE0ECFA)),
+                      ),
+                      child: const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Tips for a great profile', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                          SizedBox(height: 6),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 4,
+                            children: [
+                              Text('✓ Use real photo', style: TextStyle(fontSize: 11.5, color: Color(0xFF16A34A), fontWeight: FontWeight.w700)),
+                              Text('✓ Enter correct details', style: TextStyle(fontSize: 11.5, color: Color(0xFF16A34A), fontWeight: FontWeight.w700)),
+                              Text('✓ Keep updated', style: TextStyle(fontSize: 11.5, color: Color(0xFF16A34A), fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Bottom Action Bar
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                child: Column(
+                  children: [
+                    FigmaPrimaryButton(
+                      label: 'Save & Continue  →',
+                      backgroundColor: const Color(0xFF0052CC),
+                      foregroundColor: Colors.white,
+                      loading: _saving,
+                      onPressed: _save,
+                    ),
+                    const SizedBox(height: 6),
+                    const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.lock_outline_rounded, size: 13, color: AppTheme.textMuted),
+                        SizedBox(width: 4),
+                        Text('Your information is secure and encrypted', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

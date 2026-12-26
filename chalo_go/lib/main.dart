@@ -1,13 +1,13 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'screens/customer_profile_setup_screen.dart';
+import 'screens/customer_shell.dart';
 import 'screens/driver/driver_profile_setup_screen.dart';
 import 'screens/driver/driver_shell.dart';
 import 'screens/driver/driver_verification_screen.dart';
 import 'screens/language_selection_screen.dart';
 import 'screens/login_screen.dart';
-import 'screens/main_shell.dart';
-import 'screens/profile_setup_screen.dart';
 import 'screens/role_selection_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/api_service.dart';
@@ -156,14 +156,14 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
         );
       }
     } else if (_needsProfile) {
-      // Customer Profile Setup
-      home = ProfileSetupScreen(
+      // Customer Profile Setup (Name, DOB, Gender, Receive updates, Referral Code)
+      home = CustomerProfileSetupScreen(
         api: _api,
         onComplete: () => setState(() => _needsProfile = false),
       );
     } else {
-      // Customer Dashboard (with seamless switch to Driver Mode)
-      home = MainShell(
+      // Customer Dashboard (Home w/ Live Map + Nearby Drivers, Services, My Rides, Profile)
+      home = CustomerShell(
         api: _api,
         onSwitchToDriver: () => _switchRole('driver'),
       );

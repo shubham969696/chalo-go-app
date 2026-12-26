@@ -128,7 +128,7 @@ class _DriverShellState extends State<DriverShell> {
   Widget build(BuildContext context) {
     final pages = [
       _buildHome(),
-      BookingsScreen(api: widget.api),
+      _buildActiveRideTab(),
       BookingsScreen(api: widget.api),
       _buildProfile(),
     ];
@@ -341,6 +341,49 @@ class _DriverShellState extends State<DriverShell> {
               ),
       ),
     );
+  }
+
+  Widget _buildActiveRideTab() {
+    if (_activeRide == null) {
+      return LiquidGlassBackground(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: LiquidGlassCard(
+                radius: 24,
+                opacity: 0.90,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.directions_car_outlined, size: 54, color: Color(0xFF0052CC)),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'अभी कोई सक्रिय राइड नहीं है',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0B254B)),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'जब आप किसी राइड अनुरोध को स्वीकार करेंगे, तो वह यहाँ लाइव दिखेगी।',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                    ),
+                    const SizedBox(height: 14),
+                    FigmaPrimaryButton(
+                      label: 'Home पर जाएँ',
+                      backgroundColor: const Color(0xFF0052CC),
+                      foregroundColor: Colors.white,
+                      onPressed: () => setState(() => _index = 0),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return BookingsScreen(api: widget.api);
   }
 
   Widget _buildProfile() {

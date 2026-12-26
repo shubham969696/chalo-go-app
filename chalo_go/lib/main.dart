@@ -101,6 +101,18 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
     }
   }
 
+  Future<void> _refreshDriverGate() async {
+    if (_api.token == null || _api.user == null) return;
+    try {
+      final dp = await _api.fetchDriverProfile();
+      if (!mounted) return;
+      setState(() {
+        _driverProfileDone = (dp['city']?.toString() ?? '').isNotEmpty;
+        _driverDashboardOpen = dp['verificationStatus'] == 'approved';
+      });
+    } catch (_) {}
+  }
+
   void _onChanged() {
     if (mounted) setState(() {});
   }
@@ -134,8 +146,14 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
       home = LoginScreen(
         api: _api,
         onBack: () => setState(() => _selectedRole = null),
-        onNeedsProfile: () => setState(() => _needsProfile = true),
-        onSuccess: () => setState(() => _needsProfile = false),
+        onNeedsProfile: () {
+          setState(() => _needsProfile = true);
+          if (_selectedRole == 'driver') _refreshDriverGate();
+        },
+        onSuccess: () {
+          setState(() => _needsProfile = false);
+          if (_selectedRole == 'driver') _refreshDriverGate();
+        },
       );
     } else if (_selectedRole == 'driver') {
       // Driver Partner Journey

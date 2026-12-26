@@ -321,17 +321,50 @@ class _DriverVerificationScreenState extends State<DriverVerificationScreen> {
                         ),
                       ),
               ),
-              // Bottom Action Buttons
+              // Bottom Action Buttons (strict approval gate: dashboard opens ONLY after Admin approves!)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
                 child: Column(
                   children: [
-                    FigmaPrimaryButton(
-                      label: vStatus == 'approved' ? 'Open Driver Dashboard  →' : 'View Driver Dashboard',
-                      backgroundColor: const Color(0xFF0052CC),
-                      foregroundColor: Colors.white,
-                      onPressed: widget.onOpenDashboard,
-                    ),
+                    if (vStatus == 'approved')
+                      FigmaPrimaryButton(
+                        label: 'Open Driver Dashboard  →',
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        onPressed: widget.onOpenDashboard,
+                      )
+                    else ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF4DE),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFFFD580)),
+                        ),
+                        child: Text(
+                          vStatus == 'rejected'
+                              ? '❌ आपका आवेदन अस्वीकार किया गया है। कृपया दस्तावेज़ दोबारा अपलोड करें।'
+                              : '🔒 Admin अप्रूवल मिलने के बाद ही Driver Dashboard खुलेगा।',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12.2, fontWeight: FontWeight.w800, color: Color(0xFF8A5300)),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _load,
+                          icon: const Icon(Icons.refresh_rounded, color: Color(0xFF0052CC)),
+                          label: const Text('Check Approval Status', style: TextStyle(color: Color(0xFF0052CC), fontWeight: FontWeight.w900)),
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFF0052CC), width: 1.3),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,

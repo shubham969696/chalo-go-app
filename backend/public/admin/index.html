@@ -4,6 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>ChaloGo Admin Panel — नियंत्रण केंद्र</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   :root {
     --navy: #042b5e;
@@ -899,14 +901,17 @@ async function renderZones(el) {
   const data = await api('/api/admin/zones');
   const list = data.zones || [];
   el.innerHTML = `
-    <div class="card" style="max-width:660px;">
-      <div class="card-head"><h2>नया सर्विस ज़ोन जोड़ें</h2></div>
+    <div class="card">
+      <div class="card-head"><h2>नया सर्विस ज़ोन जोड़ें (मैप पर क्लिक करके स्थान चुनें)</h2></div>
+      <div id="zoneMap" style="height:280px;width:100%;border-radius:16px;border:1px solid #d5e2f2;margin-bottom:14px;z-index:1;"></div>
       <form id="zForm">
         <div class="fare-grid">
           <div class="field"><label>ज़ोन नाम</label><input id="zName" required placeholder="जैसे: सीतापुर–लखनऊ" /></div>
           <div class="field"><label>जिला</label><input id="zDist" placeholder="Sitapur" /></div>
           <div class="field"><label>राज्य</label><input id="zState" value="Uttar Pradesh" /></div>
-          <div class="field"><label>दायरा (km)</label><input id="zRad" type="number" value="40" /></div>
+          <div class="field"><label>दायरा (km)</label><input id="zRad" type="number" value="40" min="5" max="300" /></div>
+          <div class="field"><label>Latitude</label><input id="zLat" type="number" step="0.0001" value="26.8467" /></div>
+          <div class="field"><label>Longitude</label><input id="zLng" type="number" step="0.0001" value="80.9462" /></div>
         </div>
         <button class="btn-primary" type="submit" style="max-width:220px;">➕ ज़ोन जोड़ें</button>
       </form>
@@ -922,6 +927,33 @@ async function renderZones(el) {
         </tr>`).join('')}</tbody>
       </table></div>
     </div>`;
+  try {
+    if (window.L) {
+      const zMap = L.map('zoneMap').setView([26.8467, 80.9462], 8);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(zMap);
+      let marker = L.marker([26.8467, 80.9462]).addTo(zMap);
+      let circle = L.circle([26.8467, 80.9462], { radius: 40000, color: '#0052cc', fillOpacity: 0.14 }).addTo(zMap);
+      list.forEach(z => {
+        L.circle([z.center_lat || 26.8467, z.center_lng || 80.9462], {
+          radius: (z.radius_km || 30) * 1000,
+          color: z.is_active ? '#16a34a' : '#94a3b8',
+          fillOpacity: 0.08,
+        }).bindPopup(esc(z.name)).addTo(zMap);
+      });
+      zMap.on('click', (e) => {
+        const lat = Number(e.latlng.lat.toFixed(4));
+        const lng = Number(e.latlng.lng.toFixed(4));
+        const radKm = Number(document.getElementById('zRad').value || 40);
+        document.getElementById('zLat').value = lat;
+        document.getElementById('zLng').value = lng;
+        marker.setLatLng([lat, lng]);
+        circle.setLatLng([lat, lng]).setRadius(radKm * 1000);
+      });
+      document.getElementById('zRad').addEventListener('input', (ev) => {
+        circle.setRadius(Number(ev.target.value || 40) * 1000);
+      });
+    }
+  } catch (_) {}
   document.getElementById('zForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -930,6 +962,8 @@ async function renderZones(el) {
         district: document.getElementById('zDist').value.trim(),
         state: document.getElementById('zState').value.trim(),
         radiusKm: Number(document.getElementById('zRad').value),
+        centerLat: Number(document.getElementById('zLat').value),
+        centerLng: Number(document.getElementById('zLng').value),
       })});
       toast('ज़ोन जोड़ दिया गया! ✅'); renderZones(el);
     } catch (ex) { toast(ex.message, true); }

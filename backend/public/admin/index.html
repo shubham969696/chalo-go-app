@@ -208,6 +208,7 @@
     <button class="nav-item" data-tab="coupons">🎟️ कूपन प्रबंधन</button>
     <button class="nav-item" data-tab="withdrawals">💸 निकासी व कमीशन</button>
     <button class="nav-item" data-tab="banners">🖼️ होम बैनर</button>
+    <button class="nav-item" data-tab="popups">🎉 पॉपअप / विज्ञापन</button>
     <button class="nav-item" data-tab="broadcast">📢 सभी को सूचना</button>
     <button class="nav-item" data-tab="settings">⚙️ किराया व सेटिंग्स</button>
     <div class="sb-foot">
@@ -264,6 +265,7 @@ const TAB_META = {
   coupons: ['कूपन और डिस्काउंट', 'प्रोमो कूपन बनाएँ और छूट नियंत्रित करें'],
   withdrawals: ['निकासी अनुरोध व कमीशन इतिहास', 'ड्राइवर पेमेंट अनुरोध और कमीशन रिकॉर्ड'],
   banners: ['होम पेज बैनर', 'ऐप के होम पेज का बैनर यहीं से बदलें — तुरंत लाइव अपडेट!'],
+  popups: ['ऐप पॉपअप / विज्ञापन', 'लॉगिन के बाद Customer और/या Driver स्क्रीन पर पॉपअप विज्ञापन दिखाएँ'],
   broadcast: ['सभी को सूचना भेजें', 'टेक्स्ट + बैनर फ़ोटो के साथ हर ChaloGo फ़ोन पर नोटिफिकेशन भेजें'],
   settings: ['किराया दरें व सेटिंग्स', 'ऐप में तुरंत लागू होने वाली लाइव कीमतें और कमीशन'],
 };
@@ -376,6 +378,7 @@ async function loadTab(tab) {
     if (tab === 'coupons') return await renderCoupons(content);
     if (tab === 'withdrawals') return await renderWithdrawals(content);
     if (tab === 'banners') return await renderBanners(content);
+    if (tab === 'popups') return await renderPopups(content);
     if (tab === 'broadcast') return await renderBroadcast(content);
     if (tab === 'settings') return await renderSettings(content);
   } catch (e) {
@@ -652,6 +655,67 @@ function compressImageFile(file, maxW = 1100, quality = 0.78) {
     };
     reader.readAsDataURL(file);
   });
+}
+
+async function renderPopups(el) {
+  const data = await api('/api/admin/popups');
+  const list = data.popups || [];
+  let picked = '';
+  el.innerHTML = `<div class="card" style="max-width:660px;">
+    <div class="card-head"><h2>नया पॉपअप विज्ञापन जोड़ें</h2></div>
+    <form id="popForm">
+      <div class="field"><label>शीर्षक (Title)</label><input id="popTitle" placeholder="जैसे: खास ऑफर 🎉" /></div>
+      <div class="field"><label>विवरण (Subtitle)</label><input id="popSub" placeholder="आज की पहली राइड पर 20% छूट!" /></div>
+      <div class="fare-grid">
+        <div class="field"><label>कहाँ दिखे?</label><select id="popRole">
+          <option value="all">दोनों (Customer + Driver)</option>
+          <option value="customer">केवल Book Ride (Customer)</option>
+          <option value="driver">केवल Start Driving (Driver)</option>
+        </select></div>
+        <div class="field"><label>बटन टेक्स्ट</label><input id="popCta" value="ठीक है" /></div>
+      </div>
+      <div class="field"><label>पॉपअप फ़ोटो अपलोड करें</label><input id="popFile" type="file" accept="image/*" /></div>
+      <div class="field"><label>या Image URL डालें</label><input id="popUrl" placeholder="https://..." /></div>
+      <img id="popPrev" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:14px;margin-bottom:12px;" />
+      <button class="btn-primary" type="submit">🎉 पॉपअप लाइव करें</button>
+    </form>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>सभी पॉपअप (${list.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>फ़ोटो</th><th>शीर्षक</th><th>कहाँ दिखे</th><th>स्टेटस</th><th>कार्रवाई</th></tr></thead>
+      <tbody>${list.length ? list.map(p => `<tr>
+        <td><img src="${esc(p.image_url)}" style="width:60px;height:40px;object-fit:cover;border-radius:8px;" /></td>
+        <td><b>${esc(p.title||'—')}</b><br/><span style="font-size:11px">${esc(p.subtitle||'')}</span></td>
+        <td>${esc(p.target_role)}</td>
+        <td>${p.is_active ? '<span class="pill p-green">चालू</span>' : '<span class="pill p-gray">बंद</span>'}</td>
+        <td><button class="btn-sm" onclick="togPop('${esc(p.id)}')">${p.is_active?'बंद करें':'चालू करें'}</button> <button class="btn-sm btn-danger" onclick="delPop('${esc(p.id)}')">हटाएँ</button></td>
+      </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b">अभी कोई पॉपअप नहीं है</td></tr>'}</tbody>
+    </table></div>
+  </div>`;
+  document.getElementById('popFile').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    picked = await compressImageFile(f, 960, 0.78);
+    const pr = document.getElementById('popPrev'); pr.src = picked; pr.style.display = 'block';
+  });
+  document.getElementById('popForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const imageUrl = picked || document.getElementById('popUrl').value.trim();
+    if (!imageUrl) return toast('फ़ोटो या URL डालें', true);
+    try {
+      await api('/api/admin/popups', { method:'POST', body: JSON.stringify({
+        title: document.getElementById('popTitle').value.trim(),
+        subtitle: document.getElementById('popSub').value.trim(),
+        targetRole: document.getElementById('popRole').value,
+        ctaLabel: document.getElementById('popCta').value.trim(),
+        imageUrl,
+      })});
+      toast('पॉपअप लाइव हो गया! 🎉'); renderPopups(el);
+    } catch (ex) { toast(ex.message, true); }
+  });
+  window.togPop = async (id) => { await api('/api/admin/popups/' + encodeURIComponent(id) + '/toggle', { method:'POST' }); renderPopups(el); };
+  window.delPop = async (id) => { if (!confirm('पॉपअप हटाएँ?')) return; await api('/api/admin/popups/' + encodeURIComponent(id), { method:'DELETE' }); renderPopups(el); };
 }
 
 async function renderBanners(el) {

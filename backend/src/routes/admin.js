@@ -853,6 +853,59 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, message: 'सभी पुराने यूज़र और टेस्ट डेटा साफ़ कर दिए गए! अब नया डेटा शुरू होगा।' } };
   }
 
+  // GET /api/app/popup?role=customer|driver — Public endpoint returning active Admin promo popup
+  if (method === 'GET' && pathname === '/api/app/popup') {
+    const role = (url.searchParams.get('role') || 'all').toLowerCase();
+    const row = db.prepare(`
+      SELECT id, title, subtitle, image_url AS imageUrl, target_role AS targetRole, cta_label AS ctaLabel
+      FROM app_popups
+      WHERE is_active = 1 AND (target_role = 'all' OR target_role = ?)
+      ORDER BY created_at DESC LIMIT 1
+    `).get(role);
+    return { status: 200, payload: { ok: true, popup: row || null } };
+  }
+
+  // ---------- ADMIN: PROMO POPUPS ----------
+  if (method === 'GET' && pathname === '/api/admin/popups') {
+    requireAdmin(db, req);
+    const popups = db.prepare('SELECT * FROM app_popups ORDER BY created_at DESC').all();
+    return { status: 200, payload: { ok: true, popups } };
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/popups') {
+    const admin = requireAdmin(db, req);
+    const imageUrl = String(body.imageUrl || '').trim();
+    if (!imageUrl) throw new HttpError(400, 'पॉपअप फ़ोटो या URL आवश्यक है।', 'missing_image');
+    const id = crypto.randomUUID();
+    const title = String(body.title || '').trim();
+    const subtitle = String(body.subtitle || '').trim();
+    const targetRole = ['all', 'customer', 'driver'].includes(body.targetRole) ? body.targetRole : 'all';
+    const ctaLabel = String(body.ctaLabel || 'ठीक है').trim();
+    db.prepare(`
+      INSERT INTO app_popups (id, title, subtitle, image_url, target_role, cta_label, is_active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    `).run(id, title || null, subtitle || null, imageUrl, targetRole, ctaLabel, new Date().toISOString());
+    writeAudit(db, { actorId: admin.id, action: 'popup.created', entityType: 'app_popup', entityId: id, newValue: { title, targetRole } });
+    return { status: 201, payload: { ok: true, id } };
+  }
+
+  const popToggle = pathname.match(/^\/api\/admin\/popups\/([^/]+)\/toggle$/);
+  if (method === 'POST' && popToggle) {
+    requireAdmin(db, req);
+    const r = db.prepare('SELECT is_active FROM app_popups WHERE id = ?').get(popToggle[1]);
+    if (!r) throw new HttpError(404, 'पॉपअप नहीं मिला।', 'not_found');
+    const next = r.is_active ? 0 : 1;
+    db.prepare('UPDATE app_popups SET is_active = ? WHERE id = ?').run(next, popToggle[1]);
+    return { status: 200, payload: { ok: true, id: popToggle[1], isActive: Boolean(next) } };
+  }
+
+  const popDel = pathname.match(/^\/api\/admin\/popups\/([^/]+)$/);
+  if (method === 'DELETE' && popDel) {
+    requireAdmin(db, req);
+    db.prepare('DELETE FROM app_popups WHERE id = ?').run(popDel[1]);
+    return { status: 200, payload: { ok: true, deleted: popDel[1] } };
+  }
+
   // POST /api/admin/settings — Update Fare Rates & Commission live (persisted in SQLite!)
   if (method === 'POST' && pathname === '/api/admin/settings') {
     const admin = requireAdmin(db, req);

@@ -1385,7 +1385,21 @@ class ApiService extends ChangeNotifier {
     await _post('/api/driver/withdrawals', {'amount': amount, if (note != null) 'note': note});
   }
 
-  // ---------- HOME BANNERS (Admin Managed) ----------
+  // ---------- HOME BANNERS & POPUP ADS (Admin Managed) ----------
+  Future<Map<String, dynamic>?> fetchActivePopup(String role) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/app/popup?role=$role'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final p = data['popup'];
+        return p is Map ? p.cast<String, dynamic>() : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List<Map<String, dynamic>>> fetchHomeBanners() async {
     try {
       final res = await http

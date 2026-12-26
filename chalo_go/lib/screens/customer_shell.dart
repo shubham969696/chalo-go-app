@@ -75,7 +75,10 @@ class _CustomerShellState extends State<CustomerShell> {
     NotificationService.init(widget.api);
     CallService.startIncomingListener(() => context, widget.api);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) UpdateService.checkAndPrompt(context, widget.api);
+      if (mounted) {
+        UpdateService.checkAndPrompt(context, widget.api);
+        showAdminPromoPopupIfAvailable(context, widget.api, role: 'customer');
+      }
     });
     _bootstrapHome();
     _driversTimer = Timer.periodic(const Duration(seconds: 12), (_) => _loadNearbyDrivers());

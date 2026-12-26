@@ -9,6 +9,7 @@ import '../../services/location_service.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/figma_widgets.dart';
+import '../../widgets/ride_popups.dart';
 import '../bookings_screen.dart';
 import '../help_safety_screen.dart';
 import '../kyc_documents_screen.dart';
@@ -56,6 +57,9 @@ class _DriverShellState extends State<DriverShell> {
     CallService.startIncomingListener(() => context, widget.api);
     _checkLocationPerm();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showAdminPromoPopupIfAvailable(context, widget.api, role: 'driver');
+    });
     _refreshTimer = Timer.periodic(const Duration(seconds: 12), (_) => _load(silent: true));
   }
 

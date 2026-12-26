@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
 String _vehicleAssetForType(String vehicleType) {
@@ -20,7 +22,100 @@ String _vehicleAssetForType(String vehicleType) {
   }
 }
 
-/// Animated success popup shown whenever a driver posts a ride (Bike / Auto / Car / SUV).
+/// Fetches & displays the live Admin-controlled promotional popup ad (Customer / Driver / All).
+Future<void> showAdminPromoPopupIfAvailable(
+  BuildContext context,
+  ApiService api, {
+  required String role,
+}) async {
+  try {
+    final popup = await api.fetchActivePopup(role);
+    if (popup == null || !context.mounted) return;
+    final img = popup['imageUrl']?.toString().trim() ?? '';
+    if (img.isEmpty) return;
+    final title = popup['title']?.toString().trim() ?? '';
+    final subtitle = popup['subtitle']?.toString().trim() ?? '';
+    final cta = popup['ctaLabel']?.toString().trim().isNotEmpty == true ? popup['ctaLabel'].toString() : 'ठीक है';
+
+    Widget media;
+    if (img.startsWith('data:image')) {
+      media = Image.memory(base64Decode(img.split(',').last), fit: BoxFit.cover, width: double.infinity, height: 220);
+    } else {
+      media = Image.network(img, fit: BoxFit.cover, width: double.infinity, height: 220, errorBuilder: (_, __, ___) => const SizedBox.shrink());
+    }
+
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'AdminPromoPopup',
+      transitionDuration: const Duration(milliseconds: 340),
+      pageBuilder: (ctx, _, __) => Center(
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: MediaQuery.of(ctx).size.width * 0.88,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 28, offset: const Offset(0, 12))],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  children: [
+                    media,
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded, color: Colors.white),
+                        style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                      ),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                  child: Column(
+                    children: [
+                      if (title.isNotEmpty)
+                        Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF0B254B))),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Color(0xFF526782))),
+                      ],
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0052CC),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                          ),
+                          child: Text(cta, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (_, anim, __, child) => ScaleTransition(
+        scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+        child: FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  } catch (_) {}
+}
 Future<void> showRidePostedAnimatedDialog(
   BuildContext context, {
   required String vehicleType,

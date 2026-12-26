@@ -470,7 +470,17 @@ function createDatabase(dbPath = config.dbPath) {
       created_at TEXT NOT NULL
     );
 
-    -- 21. Profile Change Requests (requires Admin approval before overwriting verified profile!)
+    -- 22. Admin-controlled App Entry Popup Ads (shown in Customer &/or Driver app!)
+    CREATE TABLE IF NOT EXISTS app_popups (
+      id TEXT PRIMARY KEY,
+      title TEXT,
+      subtitle TEXT,
+      image_url TEXT NOT NULL,
+      target_role TEXT NOT NULL DEFAULT 'all', -- all | customer | driver
+      cta_label TEXT DEFAULT 'OK',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS profile_change_requests (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

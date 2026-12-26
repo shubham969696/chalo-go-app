@@ -567,6 +567,151 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     };
   }
 
+  // ---------- ADMIN: DRIVERS MANAGEMENT ----------
+  // GET /api/admin/drivers
+  if (method === 'GET' && pathname === '/api/admin/drivers') {
+    requireAdmin(db, req);
+    const rows = db.prepare(`
+      SELECT dp.*, u.name, u.phone, u.photo_url, u.rating_avg, u.rating_count,
+             (SELECT COUNT(*) FROM documents d WHERE d.user_id = dp.user_id) AS docs_count,
+             (SELECT COUNT(*) FROM documents d WHERE d.user_id = dp.user_id AND d.status = 'pending') AS pending_docs_count
+      FROM driver_profiles dp
+      JOIN users u ON u.id = dp.user_id
+      ORDER BY dp.updated_at DESC
+    `).all();
+    const totalDrivers = rows.length;
+    const verifiedDrivers = rows.filter((r) => r.verification_status === 'approved').length;
+    const pendingDrivers = rows.filter((r) => r.verification_status === 'under_review' || r.verification_status === 'pending').length;
+    const pendingDocs = db.prepare("SELECT COUNT(*) AS c FROM documents WHERE status = 'pending'").get().c;
+    const pendingWithdrawals = db.prepare("SELECT COUNT(*) AS c FROM withdrawal_requests WHERE status = 'pending'").get().c;
+    const totalCommission = db.prepare("SELECT COALESCE(SUM(commission_amount), 0) AS s FROM ride_bookings WHERE status = 'completed'").get().s;
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        metrics: {
+          totalDrivers,
+          verifiedDrivers,
+          pendingDrivers,
+          pendingDocs: Number(pendingDocs || 0),
+          pendingWithdrawals: Number(pendingWithdrawals || 0),
+          totalCommission: Number(totalCommission || 0),
+        },
+        drivers: rows,
+      },
+    };
+  }
+
+  // POST /api/admin/drivers/:userId/status — Approve / Pending / Reject driver
+  const drvStatusMatch = pathname.match(/^\/api\/admin\/drivers\/([^/]+)\/status$/);
+  if (method === 'POST' && drvStatusMatch) {
+    const admin = requireAdmin(db, req);
+    const userId = drvStatusMatch[1];
+    const status = ['pending', 'under_review', 'approved', 'rejected'].includes(body.status) ? body.status : null;
+    if (!status) throw new HttpError(400, 'अमान्य स्टेटस।', 'invalid_status');
+    const note = String(body.reviewerNote || '').trim() || null;
+    db.prepare('UPDATE driver_profiles SET verification_status = ?, reviewer_note = ?, updated_at = ? WHERE user_id = ?')
+      .run(status, note, new Date().toISOString(), userId);
+
+    const statusLabel = status === 'approved' ? 'स्वीकार (Approved) 🎉' : status === 'rejected' ? 'अस्वीकार (Rejected)' : 'समीक्षाधीन (Under Review)';
+    createNotification(db, {
+      userId,
+      type: 'kyc_update',
+      title: `ड्राइवर खाता ${statusLabel}`,
+      body: note || (status === 'approved' ? 'बधाई हो! अब आप Online जाकर राइड ले सकते हैं।' : 'कृपया अपने दस्तावेज़ और वाहन जानकारी देखें।'),
+    });
+    writeAudit(db, { actorId: admin.id, action: `driver.${status}`, entityType: 'driver_profile', entityId: userId, newValue: { status, note } });
+    return { status: 200, payload: { ok: true, userId, status } };
+  }
+
+  // ---------- ADMIN: SERVICES MANAGEMENT (Add/Edit/Toggle Bike, Car, Auto, E-Rickshaw, etc.) ----------
+  if (method === 'GET' && pathname === '/api/admin/services') {
+    requireAdmin(db, req);
+    const rows = db.prepare('SELECT * FROM services ORDER BY sort_order ASC, name ASC').all();
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        services: rows.map((s) => {
+          let tiers = [];
+          try { tiers = JSON.parse(s.tier_options_json || '[]'); } catch (_) {}
+          return { id: s.id, name: s.name, subtitle: s.subtitle || '', icon: s.icon, tiers, isActive: Boolean(s.is_active), sortOrder: s.sort_order };
+        }),
+      },
+    };
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/services') {
+    const admin = requireAdmin(db, req);
+    const name = String(body.name || '').trim();
+    if (!name) throw new HttpError(400, 'सर्विस का नाम आवश्यक है।', 'missing_name');
+    const id = String(body.id || name.toLowerCase().replace(/[^a-z0-9]+/g, '_')).replace(/^_+|_+$/g, '') || crypto.randomUUID().slice(0, 8);
+    const subtitle = String(body.subtitle || '').trim();
+    const icon = ['bike', 'car', 'auto', 'e_rickshaw', 'women_bike', 'parcel'].includes(body.icon) ? body.icon : 'car';
+    const tiers = Array.isArray(body.tiers)
+      ? body.tiers.map((t) => String(t).trim()).filter(Boolean)
+      : String(body.tiers || '').split(',').map((t) => t.trim()).filter(Boolean);
+    const sortOrder = Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 10;
+    const now = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO services (id, name, subtitle, icon, tier_options_json, is_active, sort_order, created_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, subtitle = excluded.subtitle,
+        icon = excluded.icon, tier_options_json = excluded.tier_options_json, sort_order = excluded.sort_order
+    `).run(id, name, subtitle, icon, JSON.stringify(tiers), sortOrder, now);
+    writeAudit(db, { actorId: admin.id, action: 'service.upsert', entityType: 'service', entityId: id, newValue: { name, tiers } });
+    return { status: 201, payload: { ok: true, id, name, subtitle, icon, tiers } };
+  }
+
+  const svcToggleMatch = pathname.match(/^\/api\/admin\/services\/([^/]+)\/toggle$/);
+  if (method === 'POST' && svcToggleMatch) {
+    requireAdmin(db, req);
+    const row = db.prepare('SELECT is_active FROM services WHERE id = ?').get(svcToggleMatch[1]);
+    if (!row) throw new HttpError(404, 'सर्विस नहीं मिली।', 'service_not_found');
+    const next = row.is_active ? 0 : 1;
+    db.prepare('UPDATE services SET is_active = ? WHERE id = ?').run(next, svcToggleMatch[1]);
+    return { status: 200, payload: { ok: true, id: svcToggleMatch[1], isActive: Boolean(next) } };
+  }
+
+  const svcDelMatch = pathname.match(/^\/api\/admin\/services\/([^/]+)$/);
+  if (method === 'DELETE' && svcDelMatch) {
+    requireAdmin(db, req);
+    db.prepare('DELETE FROM services WHERE id = ?').run(svcDelMatch[1]);
+    return { status: 200, payload: { ok: true, deleted: svcDelMatch[1] } };
+  }
+
+  // ---------- ADMIN: WITHDRAWALS & COMMISSION HISTORY ----------
+  if (method === 'GET' && pathname === '/api/admin/withdrawals') {
+    requireAdmin(db, req);
+    const items = db.prepare(`
+      SELECT w.*, u.name AS driver_name, u.phone AS driver_phone
+      FROM withdrawal_requests w
+      JOIN users u ON u.id = w.driver_id
+      ORDER BY w.created_at DESC LIMIT 60
+    `).all();
+    const commissions = db.prepare(`
+      SELECT rb.id, rb.pickup_name, rb.drop_name, rb.total_amount, rb.commission_amount, rb.provider_earning, rb.created_at,
+             u.name AS driver_name
+      FROM ride_bookings rb
+      JOIN users u ON u.id = rb.driver_id
+      WHERE rb.status = 'completed'
+      ORDER BY rb.created_at DESC LIMIT 50
+    `).all();
+    return { status: 200, payload: { ok: true, withdrawals: items, commissions } };
+  }
+
+  const wdMatch = pathname.match(/^\/api\/admin\/withdrawals\/([^/]+)\/status$/);
+  if (method === 'POST' && wdMatch) {
+    requireAdmin(db, req);
+    const status = ['pending', 'approved', 'paid', 'rejected'].includes(body.status) ? body.status : null;
+    if (!status) throw new HttpError(400, 'अमान्य स्टेटस।', 'invalid_status');
+    db.prepare('UPDATE withdrawal_requests SET status = ?, updated_at = ? WHERE id = ?')
+      .run(status, new Date().toISOString(), wdMatch[1]);
+    return { status: 200, payload: { ok: true, id: wdMatch[1], status } };
+  }
+
   // POST /api/admin/settings — Update Fare Rates & Commission live (persisted in SQLite!)
   if (method === 'POST' && pathname === '/api/admin/settings') {
     const admin = requireAdmin(db, req);

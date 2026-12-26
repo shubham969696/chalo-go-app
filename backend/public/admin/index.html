@@ -199,6 +199,9 @@
     <button class="nav-item" data-tab="parcels">📦 पार्सल</button>
     <button class="nav-item" data-tab="payments">💰 भुगतान व पेआउट</button>
     <button class="nav-item" data-tab="disputes">🛡️ शिकायत केंद्र <span id="dispBadge" class="nav-badge" style="display:none">0</span></button>
+    <button class="nav-item" data-tab="drivers">🚘 ड्राइवर प्रबंधन</button>
+    <button class="nav-item" data-tab="services">🛠️ सर्विस प्रबंधन</button>
+    <button class="nav-item" data-tab="withdrawals">💸 निकासी व कमीशन</button>
     <button class="nav-item" data-tab="banners">🖼️ होम बैनर</button>
     <button class="nav-item" data-tab="broadcast">📢 सभी को सूचना</button>
     <button class="nav-item" data-tab="settings">⚙️ किराया व सेटिंग्स</button>
@@ -249,6 +252,9 @@ const TAB_META = {
   parcels: ['पार्सल डिलीवरी', 'सभी पार्सल अनुरोध और डिलीवरी स्टेटस'],
   payments: ['भुगतान व पेआउट', 'ऑनलाइन भुगतान और निकासी खाता बही'],
   disputes: ['शिकायत केंद्र', 'मदद और सुरक्षा से आई सभी शिकायतें'],
+  drivers: ['ड्राइवर प्रबंधन', 'सभी ड्राइवर, वेरीफाइड, पेंडिंग दस्तावेज़ और अप्रूवल नियंत्रण'],
+  services: ['सर्विस प्रबंधन', 'Bike, Car, Auto, E-Rickshaw आदि सर्विस जोड़ें, एडिट या चालू/बंद करें'],
+  withdrawals: ['निकासी अनुरोध व कमीशन इतिहास', 'ड्राइवर पेमेंट अनुरोध और कमीशन रिकॉर्ड'],
   banners: ['होम पेज बैनर', 'ऐप के होम पेज का बैनर यहीं से बदलें — तुरंत लाइव अपडेट!'],
   broadcast: ['सभी को सूचना भेजें', 'टेक्स्ट + बैनर फ़ोटो के साथ हर ChaloGo फ़ोन पर नोटिफिकेशन भेजें'],
   settings: ['किराया दरें व सेटिंग्स', 'ऐप में तुरंत लागू होने वाली लाइव कीमतें और कमीशन'],
@@ -355,6 +361,9 @@ async function loadTab(tab) {
     if (tab === 'parcels') return await renderParcels(content);
     if (tab === 'payments') return await renderPayments(content);
     if (tab === 'disputes') return await renderDisputes(content);
+    if (tab === 'drivers') return await renderDrivers(content);
+    if (tab === 'services') return await renderServices(content);
+    if (tab === 'withdrawals') return await renderWithdrawals(content);
     if (tab === 'banners') return await renderBanners(content);
     if (tab === 'broadcast') return await renderBroadcast(content);
     if (tab === 'settings') return await renderSettings(content);
@@ -779,6 +788,132 @@ async function renderBroadcast(el) {
       renderBroadcast(el);
     } catch (ex) { toast(ex.message, true); }
   });
+}
+
+async function renderDrivers(el) {
+  const data = await api('/api/admin/drivers');
+  const m = data.metrics || {};
+  const list = data.drivers || [];
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><div class="k-label">कुल ड्राइवर</div><div class="k-val">${m.totalDrivers||0}</div></div>
+      <div class="kpi"><div class="k-label">वेरीफाइड</div><div class="k-val" style="color:#16a34a">${m.verifiedDrivers||0}</div></div>
+      <div class="kpi"><div class="k-label">पेंडिंग रिव्यू</div><div class="k-val" style="color:#d97706">${m.pendingDrivers||0}</div></div>
+      <div class="kpi"><div class="k-label">पेंडिंग डॉक्यूमेंट</div><div class="k-val" style="color:#0052cc">${m.pendingDocs||0}</div></div>
+      <div class="kpi"><div class="k-label">निकासी अनुरोध</div><div class="k-val">${m.pendingWithdrawals||0}</div></div>
+      <div class="kpi"><div class="k-label">कुल कमीशन</div><div class="k-val">₹${Math.round(m.totalCommission||0)}</div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>सभी ड्राइवर पार्टनर्स (${list.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>फ़ोटो</th><th>नाम / ID</th><th>फ़ोन / शहर</th><th>वाहन / प्लेट</th><th>दस्तावेज़</th><th>स्टेटस</th><th>कार्रवाई</th></tr></thead>
+        <tbody>${list.length ? list.map(d => `<tr>
+          <td>${d.photo_url ? `<img src="${esc(d.photo_url)}" style="width:42px;height:42px;border-radius:50%;object-fit:cover;cursor:pointer" onclick="previewImg('${esc(d.name)}', this.src)" />` : '—'}</td>
+          <td><b>${esc(d.name||'—')}</b><br/><span style="font-size:11px;color:#0052cc">${esc(d.partner_id)}</span></td>
+          <td>${esc(d.phone)}<br/><span style="font-size:11px;color:#64748b">${esc(d.city||'—')}</span></td>
+          <td>${esc(d.service_type||'—')} / ${esc(d.vehicle_tier||'—')}<br/><b>${esc(d.number_plate||'—')}</b></td>
+          <td>${d.docs_count||0} (${d.pending_docs_count||0} पेंडिंग)</td>
+          <td>${pill(d.verification_status)} ${d.is_online ? '<span class="pill p-green">ONLINE</span>' : '<span class="pill p-gray">OFF</span>'}</td>
+          <td style="white-space:nowrap">
+            <button class="btn-sm btn-ok" onclick="setDrvStatus('${esc(d.user_id)}','approved')">✅ Approve</button>
+            <button class="btn-sm" onclick="setDrvStatus('${esc(d.user_id)}','under_review')">⏳ Pending</button>
+            <button class="btn-sm btn-danger" onclick="setDrvStatus('${esc(d.user_id)}','rejected')">❌ Reject</button>
+          </td>
+        </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:#64748b">अभी कोई ड्राइवर रजिस्टर नहीं है</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+  window.setDrvStatus = async (userId, status) => {
+    try {
+      await api('/api/admin/drivers/' + encodeURIComponent(userId) + '/status', { method: 'POST', body: JSON.stringify({ status }) });
+      toast('ड्राइवर स्टेटस अपडेट: ' + status);
+      renderDrivers(el);
+    } catch (ex) { toast(ex.message, true); }
+  };
+}
+
+async function renderServices(el) {
+  const data = await api('/api/admin/services');
+  const list = data.services || [];
+  el.innerHTML = `
+    <div class="card" style="max-width:660px;">
+      <div class="card-head"><h2>नई सर्विस जोड़ें / एडिट करें</h2></div>
+      <form id="svcForm">
+        <div class="fare-grid">
+          <div class="field"><label>सर्विस नाम (जैसे: Women Bike, Auto)</label><input id="svName" required placeholder="Bike / Auto / E-Rickshaw" /></div>
+          <div class="field"><label>टैगलाइन</label><input id="svSub" placeholder="Fast & Affordable" /></div>
+          <div class="field"><label>आइकन</label><select id="svIcon">
+            <option value="bike">Bike</option><option value="car">Car</option><option value="auto">Auto Rickshaw</option>
+            <option value="e_rickshaw">E-Rickshaw</option><option value="women_bike">Women Bike</option><option value="parcel">Parcel</option>
+          </select></div>
+          <div class="field"><label>वाहन प्रकार (कमा से अलग)</label><input id="svTiers" placeholder="Lite Bike, Bike, Premium Bike" /></div>
+        </div>
+        <button class="btn-primary" type="submit" style="max-width:240px;">➕ सर्विस सेव करें</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>सभी सर्विस (${list.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>नाम</th><th>आइकन</th><th>प्रकार (Tiers)</th><th>स्टेटस</th><th>कार्रवाई</th></tr></thead>
+        <tbody>${list.map(s => `<tr>
+          <td><b>${esc(s.name)}</b><br/><span style="font-size:11px;color:#64748b">${esc(s.subtitle)}</span></td>
+          <td>${esc(s.icon)}</td>
+          <td>${esc((s.tiers||[]).join(', '))}</td>
+          <td>${s.isActive ? '<span class="pill p-green">चालू</span>' : '<span class="pill p-gray">बंद</span>'}</td>
+          <td>
+            <button class="btn-sm" onclick="toggleSvc('${esc(s.id)}')">${s.isActive?'बंद करें':'चालू करें'}</button>
+            <button class="btn-sm btn-danger" onclick="delSvc('${esc(s.id)}')">हटाएँ</button>
+          </td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+  document.getElementById('svcForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/services', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('svName').value.trim(),
+          subtitle: document.getElementById('svSub').value.trim(),
+          icon: document.getElementById('svIcon').value,
+          tiers: document.getElementById('svTiers').value.trim(),
+        }),
+      });
+      toast('सर्विस सेव हो गई! ✅');
+      renderServices(el);
+    } catch (ex) { toast(ex.message, true); }
+  });
+  window.toggleSvc = async (id) => { await api('/api/admin/services/' + encodeURIComponent(id) + '/toggle', { method:'POST' }); renderServices(el); };
+  window.delSvc = async (id) => { if (!confirm('हटाएँ?')) return; await api('/api/admin/services/' + encodeURIComponent(id), { method:'DELETE' }); renderServices(el); };
+}
+
+async function renderWithdrawals(el) {
+  const data = await api('/api/admin/withdrawals');
+  const wds = data.withdrawals || [];
+  const comms = data.commissions || [];
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><h2>निकासी अनुरोध (${wds.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>ड्राइवर</th><th>राशि</th><th>नोट</th><th>स्टेटस</th><th>कार्रवाई</th></tr></thead>
+        <tbody>${wds.length ? wds.map(w => `<tr>
+          <td><b>${esc(w.driver_name)}</b><br/><span style="font-size:11px">${esc(w.driver_phone)}</span></td>
+          <td><b>₹${Math.round(w.amount)}</b></td><td>${esc(w.note||'—')}</td><td>${pill(w.status)}</td>
+          <td><button class="btn-sm btn-ok" onclick="wdAct('${esc(w.id)}','paid')">Paid</button> <button class="btn-sm btn-danger" onclick="wdAct('${esc(w.id)}','rejected')">Reject</button></td>
+        </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b">कोई निकासी अनुरोध नहीं</td></tr>'}</tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>कमीशन इतिहास (${comms.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>ड्राइवर</th><th>रूट</th><th>कुल किराया</th><th>कमीशन</th><th>ड्राइवर कमाई</th><th>समय</th></tr></thead>
+        <tbody>${comms.length ? comms.map(c => `<tr>
+          <td>${esc(c.driver_name)}</td><td>${esc(c.pickup_name)} → ${esc(c.drop_name)}</td>
+          <td>₹${Math.round(c.total_amount)}</td><td><b>₹${Math.round(c.commission_amount)}</b></td>
+          <td style="color:#16a34a">₹${Math.round(c.provider_earning)}</td><td>${fmtDate(c.created_at)}</td>
+        </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b">अभी कोई पूर्ण राइड नहीं</td></tr>'}</tbody>
+      </table></div>
+    </div>`;
+  window.wdAct = async (id, status) => { await api('/api/admin/withdrawals/' + encodeURIComponent(id) + '/status', { method:'POST', body: JSON.stringify({ status }) }); renderWithdrawals(el); };
 }
 
 async function renderSettings(el) {

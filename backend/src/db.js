@@ -410,6 +410,52 @@ function createDatabase(dbPath = config.dbPath) {
     );
     CREATE INDEX IF NOT EXISTS idx_ride_requests_status ON ride_requests(status, created_at);
 
+    -- 17. Admin-managed Services & Vehicle Tiers (Bike, Car, Auto, E-Rickshaw, Women Bike, Parcel)
+    CREATE TABLE IF NOT EXISTS services (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      subtitle TEXT,
+      icon TEXT NOT NULL DEFAULT 'car', -- bike | car | auto | e_rickshaw | women_bike | parcel
+      tier_options_json TEXT NOT NULL DEFAULT '[]',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    -- 18. Driver Partner Profiles (onboarding, live online status, vehicle setup, approval status)
+    CREATE TABLE IF NOT EXISTS driver_profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      partner_id TEXT UNIQUE NOT NULL,
+      dob TEXT,
+      gender TEXT,
+      city TEXT,
+      referral_code TEXT,
+      referred_by TEXT,
+      is_online INTEGER NOT NULL DEFAULT 0,
+      verification_status TEXT NOT NULL DEFAULT 'pending', -- pending | under_review | approved | rejected
+      reviewer_note TEXT,
+      service_type TEXT,
+      vehicle_tier TEXT,
+      number_plate TEXT,
+      vehicle_name TEXT,
+      vehicle_image TEXT,
+      last_lat REAL,
+      last_lng REAL,
+      joined_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- 19. Driver Withdrawal Requests
+    CREATE TABLE IF NOT EXISTS withdrawal_requests (
+      id TEXT PRIMARY KEY,
+      driver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      amount REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', -- pending | approved | paid | rejected
+      note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS device_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -552,6 +598,34 @@ function seedInitialConfig(db) {
       JSON.stringify(config.fare.parcel),
       now
     );
+  }
+
+  // Safe migrations for new user profile columns
+  for (const colDef of [
+    'dob TEXT',
+    'city TEXT',
+    'referral_code TEXT',
+    'referred_by TEXT',
+    'receive_updates INTEGER NOT NULL DEFAULT 0',
+  ]) {
+    try {
+      db.exec(`ALTER TABLE users ADD COLUMN ${colDef};`);
+    } catch (_) {}
+  }
+
+  // Seed Admin-managed services (Bike, Car, Auto Rickshaw, E-Rickshaw, Women Bike, Parcel)
+  const svcCount = db.prepare('SELECT COUNT(*) AS c FROM services').get().c;
+  if (svcCount === 0) {
+    const insSvc = db.prepare(`
+      INSERT INTO services (id, name, subtitle, icon, tier_options_json, is_active, sort_order, created_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    `);
+    insSvc.run('bike', 'Bike', 'Fast & Affordable', 'bike', JSON.stringify(['Lite Bike', 'Bike', 'Premium Bike']), 1, now);
+    insSvc.run('car', 'Car', 'Comfortable Ride', 'car', JSON.stringify(['Mini', 'Sedan', 'XL', 'Premium']), 2, now);
+    insSvc.run('auto', 'Auto Rickshaw', 'Local Easy Ride', 'auto', JSON.stringify(['Auto']), 3, now);
+    insSvc.run('e_rickshaw', 'E-Rickshaw', 'Eco Short Ride', 'e_rickshaw', JSON.stringify(['E-Rickshaw']), 4, now);
+    insSvc.run('women_bike', 'Women Bike', 'Safe Ride for Women', 'women_bike', JSON.stringify(['Women Bike']), 5, now);
+    insSvc.run('parcel', 'Parcel Delivery', 'Send Anything Fast', 'parcel', JSON.stringify(['Small', 'Medium', 'Large']), 6, now);
   }
 }
 

@@ -1246,6 +1246,124 @@ class ApiService extends ChangeNotifier {
     return RideBookingModel.fromJson((data['booking'] as Map).cast<String, dynamic>());
   }
 
+  // ---------- SERVICES, REFERRALS, DRIVER PARTNER & CUSTOMER SETUP ----------
+  Future<List<Map<String, dynamic>>> fetchServices() async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/services'))
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return ((data['services'] as List?) ?? [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<Map<String, dynamic>> validateReferralCode(String code) async {
+    return _post('/api/referrals/validate', {'code': code});
+  }
+
+  Future<Map<String, dynamic>> saveCustomerSetup({
+    required String name,
+    String? dob,
+    required String gender,
+    bool receiveUpdates = false,
+    String? referralCode,
+  }) async {
+    final data = await _post('/api/customer/profile', {
+      'name': name,
+      if (dob != null) 'dob': dob,
+      'gender': gender,
+      'receiveUpdates': receiveUpdates,
+      if (referralCode != null && referralCode.isNotEmpty) 'referralCode': referralCode,
+    });
+    await fetchMe();
+    return data;
+  }
+
+  Future<Map<String, dynamic>> fetchDriverProfile() async {
+    final data = await _get('/api/driver/profile');
+    return (data['profile'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<Map<String, dynamic>> saveDriverProfile({
+    required String name,
+    required String dob,
+    required String gender,
+    required String city,
+    String? photoUrl,
+    String? referralCode,
+  }) async {
+    final data = await _post('/api/driver/profile', {
+      'name': name,
+      'dob': dob,
+      'gender': gender,
+      'city': city,
+      if (photoUrl != null) 'photoUrl': photoUrl,
+      if (referralCode != null && referralCode.isNotEmpty) 'referralCode': referralCode,
+    });
+    await fetchMe();
+    return (data['profile'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<Map<String, dynamic>> submitDriverVehicle({
+    required String serviceType,
+    required String vehicleTier,
+    required String numberPlate,
+    required String vehicleName,
+    String? vehicleImage,
+  }) async {
+    final data = await _post('/api/driver/vehicle', {
+      'serviceType': serviceType,
+      'vehicleTier': vehicleTier,
+      'numberPlate': numberPlate,
+      'vehicleName': vehicleName,
+      if (vehicleImage != null) 'vehicleImage': vehicleImage,
+    });
+    return (data['profile'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<void> setDriverOnline({required bool isOnline, double? lat, double? lng}) async {
+    await _post('/api/driver/online', {
+      'isOnline': isOnline,
+      if (lat != null) 'lat': lat,
+      if (lng != null) 'lng': lng,
+    });
+  }
+
+  Future<Map<String, dynamic>> fetchDriverDashboard() async {
+    return _get('/api/driver/dashboard');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNearbyDrivers() async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/drivers/nearby'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return ((data['drivers'] as List?) ?? [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<List<Map<String, dynamic>>> fetchWithdrawals() async {
+    final data = await _get('/api/driver/withdrawals');
+    return ((data['withdrawals'] as List?) ?? [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+  }
+
+  Future<void> requestWithdrawal(double amount, {String? note}) async {
+    await _post('/api/driver/withdrawals', {'amount': amount, if (note != null) 'note': note});
+  }
+
   // ---------- HOME BANNERS (Admin Managed) ----------
   Future<List<Map<String, dynamic>>> fetchHomeBanners() async {
     try {

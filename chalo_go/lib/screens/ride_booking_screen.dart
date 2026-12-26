@@ -15,7 +15,6 @@ import 'bookings_screen.dart';
 import 'chat_screen.dart';
 import 'live_map_screen.dart';
 import 'notifications_screen.dart';
-import 'offer_ride_screen.dart';
 import 'profile_manage_screen.dart';
 
 /// Premium Ola/Uber-inspired ChaloGo Ride Booking Screen.

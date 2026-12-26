@@ -16,7 +16,8 @@ import 'wallet_screen.dart';
 /// Liquid Glass Bottom Navigation Shell across all 4 tabs.
 class MainShell extends StatefulWidget {
   final ApiService api;
-  const MainShell({super.key, required this.api});
+  final VoidCallback? onSwitchToDriver;
+  const MainShell({super.key, required this.api, this.onSwitchToDriver});
 
   @override
   State<MainShell> createState() => _MainShellState();

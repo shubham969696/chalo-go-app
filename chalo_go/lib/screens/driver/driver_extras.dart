@@ -690,3 +690,201 @@ class DriverIncentivesScreen extends StatelessWidget {
     );
   }
 }
+
+/// Real Driver Earnings Breakdown Screen: Online vs Cash vs Commission vs Net!
+class DriverEarningsBreakdownScreen extends StatefulWidget {
+  final ApiService api;
+  const DriverEarningsBreakdownScreen({super.key, required this.api});
+
+  @override
+  State<DriverEarningsBreakdownScreen> createState() => _DriverEarningsBreakdownScreenState();
+}
+
+class _DriverEarningsBreakdownScreenState extends State<DriverEarningsBreakdownScreen> {
+  Map<String, dynamic> _data = {};
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final d = await widget.api.fetchDriverEarnings();
+      if (mounted) setState(() => _data = d);
+    } catch (_) {} finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final online = (_data['onlineEarned'] as num?)?.toDouble() ?? 0;
+    final cash = (_data['cashEarned'] as num?)?.toDouble() ?? 0;
+    final comm = (_data['totalCommission'] as num?)?.toDouble() ?? 0;
+    final net = (_data['netEarnings'] as num?)?.toDouble() ?? 0;
+    final count = (_data['completedCount'] as num?)?.toInt() ?? 0;
+    final refs = (_data['referredCount'] as num?)?.toInt() ?? 0;
+
+    return Scaffold(
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            children: [
+              FigmaTopBar(eyebrow: 'Earnings Breakdown', onBack: () => Navigator.pop(context)),
+              const SizedBox(height: 12),
+              if (_loading)
+                const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+              else ...[
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: const LinearGradient(colors: [Color(0xFF042B66), Color(0xFF0052CC)]),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Net Earnings (Total)', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 4),
+                      Text('₹${net.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 4),
+                      Text('$count Completed Rides  •  $refs Referrals', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                LiquidGlassCard(
+                  radius: 20,
+                  opacity: 0.94,
+                  child: Column(
+                    children: [
+                      _row('Online Earnings (UPI / Razorpay)', '₹${online.toStringAsFixed(0)}', const Color(0xFF0052CC)),
+                      const Divider(),
+                      _row('Cash Earnings (नकद)', '₹${cash.toStringAsFixed(0)}', const Color(0xFF16A34A)),
+                      const Divider(),
+                      _row('Platform Commission', '- ₹${comm.toStringAsFixed(0)}', const Color(0xFFE53935)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FigmaPrimaryButton(
+                  label: 'Request Payout / Withdraw',
+                  backgroundColor: const Color(0xFF0052CC),
+                  foregroundColor: Colors.white,
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => DriverWithdrawalsScreen(api: widget.api, totalEarnings: net)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(String k, String v, Color c) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(k, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Color(0xFF0B254B))),
+            Text(v, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: c)),
+          ],
+        ),
+      );
+}
+
+/// Real Driver Payment History Screen.
+class DriverPaymentHistoryScreen extends StatefulWidget {
+  final ApiService api;
+  const DriverPaymentHistoryScreen({super.key, required this.api});
+
+  @override
+  State<DriverPaymentHistoryScreen> createState() => _DriverPaymentHistoryScreenState();
+}
+
+class _DriverPaymentHistoryScreenState extends State<DriverPaymentHistoryScreen> {
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final list = await widget.api.fetchDriverPaymentHistory();
+      if (mounted) setState(() => _items = list);
+    } catch (_) {} finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: LiquidGlassBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                child: FigmaTopBar(eyebrow: 'Payment History', onBack: () => Navigator.pop(context)),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _items.isEmpty
+                        ? const Center(child: Text('No payment transactions yet.', style: TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.w700)))
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                            itemCount: _items.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final h = _items[i];
+                              final paidOnline = h['paymentStatus'] == 'paid';
+                              return LiquidGlassCard(
+                                radius: 18,
+                                opacity: 0.94,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Expanded(child: Text('${h['pickupName']} → ${h['dropName']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900))),
+                                        FigmaPill(
+                                          label: paidOnline ? 'ONLINE' : 'CASH',
+                                          background: paidOnline ? const Color(0xFFEAF3FF) : const Color(0xFFD8F5E3),
+                                          foreground: paidOnline ? const Color(0xFF0052CC) : const Color(0xFF0C6B37),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Fare: ₹${((h['totalAmount'] as num?) ?? 0).round()}  •  Comm: ₹${((h['commissionAmount'] as num?) ?? 0).round()}  •  Earned: ₹${((h['providerEarning'] as num?) ?? 0).round()}',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF425B7D)),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

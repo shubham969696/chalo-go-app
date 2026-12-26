@@ -371,6 +371,100 @@ async function handlePartnerRoutes({ db, method, pathname, req, body, url }) {
     };
   }
 
+  // GET /api/driver/earnings — Detailed breakdown: Online vs Cash vs Commission vs Net
+  if (method === 'GET' && pathname === '/api/driver/earnings') {
+    const user = requireAuth(db, req);
+    const rows = db.prepare(`
+      SELECT id, total_amount, commission_amount, provider_earning, payment_status, status, created_at
+      FROM ride_bookings
+      WHERE driver_id = ? AND status = 'completed'
+      ORDER BY created_at DESC
+    `).all(user.id);
+
+    let onlineEarned = 0;
+    let cashEarned = 0;
+    let totalCommission = 0;
+    let netEarnings = 0;
+
+    for (const r of rows) {
+      const earn = Number(r.provider_earning || 0);
+      const comm = Number(r.commission_amount || 0);
+      netEarnings += earn;
+      totalCommission += comm;
+      if (r.payment_status === 'paid') {
+        onlineEarned += earn;
+      } else {
+        cashEarned += earn;
+      }
+    }
+
+    const referredCount = db.prepare(`
+      SELECT COUNT(*) AS c FROM users WHERE UPPER(referred_by) IN (
+        SELECT UPPER(referral_code) FROM users WHERE id = ? AND referral_code IS NOT NULL
+        UNION
+        SELECT UPPER(referral_code) FROM driver_profiles WHERE user_id = ? AND referral_code IS NOT NULL
+      )
+    `).get(user.id, user.id).c;
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        earnings: {
+          onlineEarned: Number(onlineEarned.toFixed(2)),
+          cashEarned: Number(cashEarned.toFixed(2)),
+          totalCommission: Number(totalCommission.toFixed(2)),
+          netEarnings: Number(netEarnings.toFixed(2)),
+          completedCount: rows.length,
+          referredCount: Number(referredCount || 0),
+        },
+      },
+    };
+  }
+
+  // GET /api/driver/payment-history — Real ride/parcel payment transactions
+  if (method === 'GET' && pathname === '/api/driver/payment-history') {
+    const user = requireAuth(db, req);
+    const rides = db.prepare(`
+      SELECT id, pickup_name AS pickupName, drop_name AS dropName,
+             total_amount AS totalAmount, commission_amount AS commissionAmount,
+             provider_earning AS providerEarning, payment_status AS paymentStatus,
+             status, created_at AS createdAt
+      FROM ride_bookings
+      WHERE driver_id = ?
+      ORDER BY created_at DESC LIMIT 60
+    `).all(user.id);
+    return { status: 200, payload: { ok: true, history: rides } };
+  }
+
+  // POST /api/profile/request-change — Queues profile edit for Admin approval!
+  if (method === 'POST' && pathname === '/api/profile/request-change') {
+    const user = requireAuth(db, req);
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO profile_change_requests (id, user_id, requested_name, requested_phone, requested_city, requested_photo, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+    `).run(
+      id,
+      user.id,
+      body.name ? String(body.name).trim() : null,
+      body.phone ? String(body.phone).trim() : null,
+      body.city ? String(body.city).trim() : null,
+      body.photoUrl ? String(body.photoUrl).trim() : null,
+      now
+    );
+    return {
+      status: 201,
+      payload: {
+        ok: true,
+        id,
+        status: 'pending',
+        message: 'प्रोफ़ाइल बदलाव अनुरोध Admin स्वीकृति के लिए भेज दिया गया है।',
+      },
+    };
+  }
+
   // GET /api/driver/withdrawals
   if (method === 'GET' && pathname === '/api/driver/withdrawals') {
     const user = requireAuth(db, req);

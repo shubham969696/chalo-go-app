@@ -200,6 +200,7 @@
     <button class="nav-item" data-tab="payments">💰 भुगतान व पेआउट</button>
     <button class="nav-item" data-tab="disputes">🛡️ शिकायत केंद्र <span id="dispBadge" class="nav-badge" style="display:none">0</span></button>
     <button class="nav-item" data-tab="drivers">🚘 ड्राइवर प्रबंधन</button>
+    <button class="nav-item" data-tab="approvals">📝 प्रोफ़ाइल बदलाव</button>
     <button class="nav-item" data-tab="services">🛠️ सर्विस प्रबंधन</button>
     <button class="nav-item" data-tab="zones">🗺️ ज़ोन / एरिया</button>
     <button class="nav-item" data-tab="coupons">🎟️ कूपन प्रबंधन</button>
@@ -255,6 +256,7 @@ const TAB_META = {
   payments: ['भुगतान व पेआउट', 'ऑनलाइन भुगतान और निकासी खाता बही'],
   disputes: ['शिकायत केंद्र', 'मदद और सुरक्षा से आई सभी शिकायतें'],
   drivers: ['ड्राइवर प्रबंधन', 'सभी ड्राइवर, वेरीफाइड, पेंडिंग दस्तावेज़ और अप्रूवल नियंत्रण'],
+  approvals: ['प्रोफ़ाइल बदलाव स्वीकृति', 'यूज़र या ड्राइवर के प्रोफ़ाइल एडिट अनुरोधों को Approve या Reject करें'],
   services: ['सर्विस प्रबंधन', 'Bike, Car, Auto, E-Rickshaw आदि सर्विस जोड़ें, एडिट या चालू/बंद करें'],
   zones: ['ज़ोन / एरिया प्रबंधन', 'जहाँ-जहाँ ChaloGo की सेवाएँ चालू हैं उन्हें नियंत्रित करें'],
   coupons: ['कूपन और डिस्काउंट', 'प्रोमो कूपन बनाएँ और छूट नियंत्रित करें'],
@@ -366,6 +368,7 @@ async function loadTab(tab) {
     if (tab === 'payments') return await renderPayments(content);
     if (tab === 'disputes') return await renderDisputes(content);
     if (tab === 'drivers') return await renderDrivers(content);
+    if (tab === 'approvals') return await renderApprovals(content);
     if (tab === 'services') return await renderServices(content);
     if (tab === 'zones') return await renderZones(content);
     if (tab === 'coupons') return await renderCoupons(content);
@@ -1011,6 +1014,28 @@ async function renderWithdrawals(el) {
   window.wdAct = async (id, status) => { await api('/api/admin/withdrawals/' + encodeURIComponent(id) + '/status', { method:'POST', body: JSON.stringify({ status }) }); renderWithdrawals(el); };
 }
 
+async function renderApprovals(el) {
+  const data = await api('/api/admin/profile-changes');
+  const list = data.requests || [];
+  el.innerHTML = `<div class="card">
+    <div class="card-head"><h2>प्रोफ़ाइल बदलाव अनुरोध (${list.length})</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>वर्तमान नाम</th><th>नया नाम / शहर</th><th>स्टेटस</th><th>कार्रवाई</th></tr></thead>
+      <tbody>${list.length ? list.map(r => `<tr>
+        <td><b>${esc(r.current_name||'—')}</b><br/><span style="font-size:11px">${esc(r.current_phone||'')}</span></td>
+        <td>${esc(r.requested_name||'—')} / ${esc(r.requested_city||'—')}</td>
+        <td>${pill(r.status)}</td>
+        <td>${r.status==='pending' ? `<button class="btn-sm btn-ok" onclick="revPcr('${esc(r.id)}','approved')">✅ Approve</button> <button class="btn-sm btn-danger" onclick="revPcr('${esc(r.id)}','rejected')">❌ Reject</button>` : '—'}</td>
+      </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:#64748b">अभी कोई प्रोफ़ाइल बदलाव अनुरोध नहीं है</td></tr>'}</tbody>
+    </table></div>
+  </div>`;
+  window.revPcr = async (id, status) => {
+    await api('/api/admin/profile-changes/' + encodeURIComponent(id) + '/review', { method: 'POST', body: JSON.stringify({ status }) });
+    toast('अपडेट: ' + status);
+    renderApprovals(el);
+  };
+}
+
 async function renderSettings(el) {
   const data = await api('/api/admin/settings');
   const f = data.fare;
@@ -1038,7 +1063,19 @@ async function renderSettings(el) {
         <div class="field"><label>Fragile Addon (₹)</label><input id="pFrag" type="number" step="1" value="${f.parcel.fragileAddon}" /></div>
       </div>
       <button class="btn-primary" style="max-width:280px;margin-top:10px;" type="submit">💾 किराया दरें सेव करें</button>
-    </form>`;
+    </form>
+    <div class="card" style="border:1px solid #fecaca;background:#fff5f5;">
+      <div class="card-head"><h2 style="color:#b91c1c;">⚠️ नया स्टार्ट (Fresh Start — पुराने यूज़र साफ़ करें)</h2></div>
+      <p style="font-size:12.5px;color:#7f1d1d;margin-bottom:10px;">यह सभी पुराने टेस्ट यूज़र, राइड्स, बुकिंग और नोटिफिकेशन हटा देगा। Admin, Services, Zones, Coupons और Fare Settings सुरक्षित रहेंगे।</p>
+      <button id="btnResetAll" class="btn-sm btn-danger" type="button" style="padding:10px 16px;font-size:13px;">🧹 सभी पुराने यूज़र और टेस्ट डेटा साफ़ करें</button>
+    </div>`;
+  document.getElementById('btnResetAll').addEventListener('click', async () => {
+    if (!confirm('पक्का? सभी पुराने यूज़र, राइड्स और बुकिंग स्थायी रूप से हट जाएँगे!')) return;
+    try {
+      await api('/api/admin/reset-test-data', { method: 'POST', body: JSON.stringify({ confirm: 'RESET_ALL_USERS' }) });
+      toast('सभी पुराने यूज़र साफ़ हो गए! अब नया डेटा शुरू होगा। ✅');
+    } catch (ex) { toast(ex.message, true); }
+  });
   document.getElementById('fareForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const perKmByVehicle = {};

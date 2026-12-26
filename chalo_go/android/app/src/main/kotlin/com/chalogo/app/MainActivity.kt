@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val sosChannel = "com.chalogo.app/sos"
     private var toneGen: ToneGenerator? = null
+    private var ringPlayer: MediaPlayer? = null
     private var sirenHandler: Handler? = null
     private var sirenRunnable: Runnable? = null
     private var sirenHigh = true
@@ -37,6 +39,14 @@ class MainActivity : FlutterActivity() {
                     }
                     "stopSiren" -> {
                         stopSirenAndVibrate()
+                        result.success(true)
+                    }
+                    "startRingtone" -> {
+                        startInAppRingtone()
+                        result.success(true)
+                    }
+                    "stopRingtone" -> {
+                        stopInAppRingtone()
                         result.success(true)
                     }
                     "callNumber" -> {
@@ -137,8 +147,30 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun startInAppRingtone() {
+        stopInAppRingtone()
+        try {
+            val resId = resources.getIdentifier("chalogo_ringtone", "raw", packageName)
+            if (resId != 0) {
+                ringPlayer = MediaPlayer.create(this, resId)?.apply {
+                    isLooping = true
+                    start()
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun stopInAppRingtone() {
+        try {
+            ringPlayer?.stop()
+            ringPlayer?.release()
+            ringPlayer = null
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
         stopSirenAndVibrate()
+        stopInAppRingtone()
         super.onDestroy()
     }
 }

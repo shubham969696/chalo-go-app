@@ -1353,6 +1353,27 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
+  Future<Map<String, dynamic>> fetchDriverEarnings() async {
+    final data = await _get('/api/driver/earnings');
+    return (data['earnings'] as Map?)?.cast<String, dynamic>() ?? {};
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDriverPaymentHistory() async {
+    final data = await _get('/api/driver/payment-history');
+    return ((data['history'] as List?) ?? [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+  }
+
+  Future<void> requestProfileChange({String? name, String? phone, String? city, String? photoUrl}) async {
+    await _post('/api/profile/request-change', {
+      if (name != null) 'name': name,
+      if (phone != null) 'phone': phone,
+      if (city != null) 'city': city,
+      if (photoUrl != null) 'photoUrl': photoUrl,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> fetchWithdrawals() async {
     final data = await _get('/api/driver/withdrawals');
     return ((data['withdrawals'] as List?) ?? [])

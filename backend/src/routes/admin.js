@@ -783,6 +783,76 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, deleted: cpnDelMatch[1] } };
   }
 
+  // ---------- ADMIN: PROFILE CHANGE APPROVALS ----------
+  if (method === 'GET' && pathname === '/api/admin/profile-changes') {
+    requireAdmin(db, req);
+    const items = db.prepare(`
+      SELECT pcr.*, u.name AS current_name, u.phone AS current_phone
+      FROM profile_change_requests pcr
+      JOIN users u ON u.id = pcr.user_id
+      ORDER BY pcr.created_at DESC LIMIT 60
+    `).all();
+    return { status: 200, payload: { ok: true, requests: items } };
+  }
+
+  const pcrMatch = pathname.match(/^\/api\/admin\/profile-changes\/([^/]+)\/review$/);
+  if (method === 'POST' && pcrMatch) {
+    const admin = requireAdmin(db, req);
+    const id = pcrMatch[1];
+    const status = body.status === 'approved' ? 'approved' : 'rejected';
+    const row = db.prepare('SELECT * FROM profile_change_requests WHERE id = ?').get(id);
+    if (!row) throw new HttpError(404, 'अनुरोध नहीं मिला।', 'not_found');
+    const now = new Date().toISOString();
+    if (status === 'approved') {
+      if (row.requested_name) db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?').run(row.requested_name, now, row.user_id);
+      if (row.requested_city) db.prepare('UPDATE users SET city = ?, updated_at = ? WHERE id = ?').run(row.requested_city, now, row.user_id);
+      if (row.requested_photo) db.prepare('UPDATE users SET photo_url = ?, updated_at = ? WHERE id = ?').run(row.requested_photo, now, row.user_id);
+    }
+    db.prepare('UPDATE profile_change_requests SET status = ?, reviewed_at = ? WHERE id = ?').run(status, now, id);
+    createNotification(db, {
+      userId: row.user_id,
+      type: 'kyc_update',
+      title: status === 'approved' ? 'प्रोफ़ाइल बदलाव स्वीकार हो गया ✅' : 'प्रोफ़ाइल बदलाव अस्वीकार किया गया ❌',
+      body: status === 'approved' ? 'आपकी प्रोफ़ाइल अपडेट कर दी गई है।' : 'कृपया सही जानकारी के साथ दोबारा प्रयास करें।',
+    });
+    writeAudit(db, { actorId: admin.id, action: `profile_change.${status}`, entityType: 'profile_change', entityId: id });
+    return { status: 200, payload: { ok: true, id, status } };
+  }
+
+  // ---------- ADMIN: FRESH START RESET (Clears all non-admin test users & rides) ----------
+  if (method === 'POST' && pathname === '/api/admin/reset-test-data') {
+    const admin = requireAdmin(db, req);
+    if (body.confirm !== 'RESET_ALL_USERS') {
+      throw new HttpError(400, 'पुष्टि के लिए RESET_ALL_USERS भेजें।', 'confirm_required');
+    }
+    runTransaction(db, () => {
+      for (const tbl of [
+        'profile_change_requests',
+        'withdrawal_requests',
+        'driver_profiles',
+        'ride_requests',
+        'notification_dismissals',
+        'notification_reads',
+        'notifications',
+        'ride_bookings',
+        'ride_stops',
+        'rides',
+        'parcels',
+        'disputes',
+        'documents',
+        'vehicles',
+        'sessions',
+      ]) {
+        try {
+          db.prepare(`DELETE FROM ${tbl}`).run();
+        } catch (_) {}
+      }
+      db.prepare("DELETE FROM users WHERE id != 'admin-root' AND is_admin = 0").run();
+      writeAudit(db, { actorId: admin.id, action: 'admin.reset_test_data', entityType: 'system', entityId: 'all' });
+    });
+    return { status: 200, payload: { ok: true, message: 'सभी पुराने यूज़र और टेस्ट डेटा साफ़ कर दिए गए! अब नया डेटा शुरू होगा।' } };
+  }
+
   // POST /api/admin/settings — Update Fare Rates & Commission live (persisted in SQLite!)
   if (method === 'POST' && pathname === '/api/admin/settings') {
     const admin = requireAdmin(db, req);

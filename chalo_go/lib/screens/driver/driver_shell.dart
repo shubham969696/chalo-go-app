@@ -789,11 +789,11 @@ class _DriverShellState extends State<DriverShell> {
             _SectionCard(
               title: 'FINANCE & EARNINGS',
               items: [
-                _MenuItem(Icons.account_balance_wallet_outlined, const Color(0xFF16A34A), 'Earnings & Withdraw', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverWithdrawalsScreen(api: widget.api, totalEarnings: (_metrics['totalEarnings'] as num?)?.toDouble() ?? 0)))),
+                _MenuItem(Icons.account_balance_wallet_outlined, const Color(0xFF16A34A), 'Earnings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverEarningsBreakdownScreen(api: widget.api)))),
                 _MenuItem(Icons.emoji_events_outlined, const Color(0xFFE53935), 'Incentives', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverIncentivesScreen(todayRides: (_metrics['todayRides'] as num?)?.toInt() ?? 0, totalCompleted: (_metrics['totalCompleted'] as num?)?.toInt() ?? 0)))),
                 _MenuItem(Icons.assignment_late_outlined, const Color(0xFF00897B), 'Claims', () => Navigator.push(context, MaterialPageRoute(builder: (_) => HelpSafetyScreen(api: widget.api)))),
                 _MenuItem(Icons.payments_outlined, const Color(0xFF0288D1), 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
-                _MenuItem(Icons.history_rounded, const Color(0xFF5E35B1), 'Payment History', () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api)))),
+                _MenuItem(Icons.history_rounded, const Color(0xFF5E35B1), 'Payment History', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverPaymentHistoryScreen(api: widget.api)))),
                 _MenuItem(Icons.list_alt_rounded, const Color(0xFFFF7A00), 'Rate Card', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverRateCardScreen(api: widget.api)))),
                 _MenuItem(Icons.card_giftcard_rounded, const Color(0xFF0052CC), 'Refer & Earn', () => Navigator.push(context, MaterialPageRoute(builder: (_) => DriverReferScreen(referralCode: _profile['referralCode']?.toString() ?? '')))),
               ],

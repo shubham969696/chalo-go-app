@@ -470,6 +470,20 @@ function createDatabase(dbPath = config.dbPath) {
       created_at TEXT NOT NULL
     );
 
+    -- 21. Profile Change Requests (requires Admin approval before overwriting verified profile!)
+    CREATE TABLE IF NOT EXISTS profile_change_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      requested_name TEXT,
+      requested_phone TEXT,
+      requested_city TEXT,
+      requested_photo TEXT,
+      status TEXT NOT NULL DEFAULT 'pending', -- pending | approved | rejected
+      reviewer_note TEXT,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS device_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

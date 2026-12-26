@@ -456,6 +456,20 @@ function createDatabase(dbPath = config.dbPath) {
       updated_at TEXT NOT NULL
     );
 
+    -- 20. Admin-managed Promo Coupons (Rapido/Ola-style live discounts!)
+    CREATE TABLE IF NOT EXISTS coupons (
+      id TEXT PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      title TEXT,
+      discount_type TEXT NOT NULL DEFAULT 'percent', -- percent | flat
+      discount_value REAL NOT NULL,
+      max_discount REAL NOT NULL DEFAULT 100.0,
+      min_fare REAL NOT NULL DEFAULT 0.0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      expires_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS device_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -626,6 +640,15 @@ function seedInitialConfig(db) {
     insSvc.run('e_rickshaw', 'E-Rickshaw', 'Eco Short Ride', 'e_rickshaw', JSON.stringify(['E-Rickshaw']), 4, now);
     insSvc.run('women_bike', 'Women Bike', 'Safe Ride for Women', 'women_bike', JSON.stringify(['Women Bike']), 5, now);
     insSvc.run('parcel', 'Parcel Delivery', 'Send Anything Fast', 'parcel', JSON.stringify(['Small', 'Medium', 'Large']), 6, now);
+  }
+
+  // Seed default welcome coupon for pilot
+  const cpCount = db.prepare('SELECT COUNT(*) AS c FROM coupons').get().c;
+  if (cpCount === 0) {
+    db.prepare(`
+      INSERT INTO coupons (id, code, title, discount_type, discount_value, max_discount, min_fare, is_active, created_at)
+      VALUES (?, 'CHALO20', 'पहली राइड पर 20% छूट', 'percent', 20, 50, 40, 1, ?)
+    `).run('cpn-chalo20', now);
   }
 }
 

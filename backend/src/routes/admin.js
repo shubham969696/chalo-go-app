@@ -712,6 +712,77 @@ async function handleAdminRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, id: wdMatch[1], status } };
   }
 
+  // ---------- ADMIN: ZONES / SERVICE AREAS ----------
+  if (method === 'GET' && pathname === '/api/admin/zones') {
+    requireAdmin(db, req);
+    const zones = db.prepare('SELECT * FROM service_areas ORDER BY name ASC').all();
+    return { status: 200, payload: { ok: true, zones } };
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/zones') {
+    const admin = requireAdmin(db, req);
+    const name = String(body.name || '').trim();
+    const district = String(body.district || '').trim();
+    const state = String(body.state || 'Uttar Pradesh').trim();
+    const centerLat = Number(body.centerLat ?? 26.8467);
+    const centerLng = Number(body.centerLng ?? 80.9462);
+    const radiusKm = Math.max(5, Math.min(300, Number(body.radiusKm ?? 40)));
+    if (!name) throw new HttpError(400, 'ज़ोन का नाम आवश्यक है।', 'missing_name');
+    const id = `area-${crypto.randomUUID().slice(0, 8)}`;
+    db.prepare(`
+      INSERT INTO service_areas (id, name, district, state, center_lat, center_lng, radius_km, is_active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+    `).run(id, name, district || name, state, centerLat, centerLng, radiusKm, new Date().toISOString());
+    writeAudit(db, { actorId: admin.id, action: 'zone.created', entityType: 'service_area', entityId: id, newValue: { name, radiusKm } });
+    return { status: 201, payload: { ok: true, id, name, radiusKm } };
+  }
+
+  const zoneToggleMatch = pathname.match(/^\/api\/admin\/zones\/([^/]+)\/toggle$/);
+  if (method === 'POST' && zoneToggleMatch) {
+    requireAdmin(db, req);
+    const row = db.prepare('SELECT is_active FROM service_areas WHERE id = ?').get(zoneToggleMatch[1]);
+    if (!row) throw new HttpError(404, 'ज़ोन नहीं मिला।', 'zone_not_found');
+    const next = row.is_active ? 0 : 1;
+    db.prepare('UPDATE service_areas SET is_active = ? WHERE id = ?').run(next, zoneToggleMatch[1]);
+    return { status: 200, payload: { ok: true, id: zoneToggleMatch[1], isActive: Boolean(next) } };
+  }
+
+  // ---------- ADMIN: PROMO COUPONS ----------
+  if (method === 'GET' && pathname === '/api/admin/coupons') {
+    requireAdmin(db, req);
+    const coupons = db.prepare('SELECT * FROM coupons ORDER BY created_at DESC').all();
+    return { status: 200, payload: { ok: true, coupons } };
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/coupons') {
+    const admin = requireAdmin(db, req);
+    const code = String(body.code || '').trim().toUpperCase();
+    const title = String(body.title || '').trim();
+    const discountType = body.discountType === 'flat' ? 'flat' : 'percent';
+    const discountValue = Number(body.discountValue || 0);
+    const maxDiscount = Number(body.maxDiscount || 100);
+    const minFare = Number(body.minFare || 0);
+    if (!code || discountValue <= 0) {
+      throw new HttpError(400, 'सही कूपन कोड और छूट मान आवश्यक है।', 'invalid_coupon');
+    }
+    const id = `cpn-${crypto.randomUUID().slice(0, 8)}`;
+    db.prepare(`
+      INSERT INTO coupons (id, code, title, discount_type, discount_value, max_discount, min_fare, is_active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+      ON CONFLICT(code) DO UPDATE SET title = excluded.title, discount_type = excluded.discount_type,
+        discount_value = excluded.discount_value, max_discount = excluded.max_discount, min_fare = excluded.min_fare, is_active = 1
+    `).run(id, code, title || null, discountType, discountValue, maxDiscount, minFare, new Date().toISOString());
+    writeAudit(db, { actorId: admin.id, action: 'coupon.upsert', entityType: 'coupon', entityId: code, newValue: { discountType, discountValue } });
+    return { status: 201, payload: { ok: true, code, discountType, discountValue } };
+  }
+
+  const cpnDelMatch = pathname.match(/^\/api\/admin\/coupons\/([^/]+)$/);
+  if (method === 'DELETE' && cpnDelMatch) {
+    requireAdmin(db, req);
+    db.prepare('DELETE FROM coupons WHERE id = ?').run(cpnDelMatch[1]);
+    return { status: 200, payload: { ok: true, deleted: cpnDelMatch[1] } };
+  }
+
   // POST /api/admin/settings — Update Fare Rates & Commission live (persisted in SQLite!)
   if (method === 'POST' && pathname === '/api/admin/settings') {
     const admin = requireAdmin(db, req);

@@ -201,6 +201,8 @@
     <button class="nav-item" data-tab="disputes">🛡️ शिकायत केंद्र <span id="dispBadge" class="nav-badge" style="display:none">0</span></button>
     <button class="nav-item" data-tab="drivers">🚘 ड्राइवर प्रबंधन</button>
     <button class="nav-item" data-tab="services">🛠️ सर्विस प्रबंधन</button>
+    <button class="nav-item" data-tab="zones">🗺️ ज़ोन / एरिया</button>
+    <button class="nav-item" data-tab="coupons">🎟️ कूपन प्रबंधन</button>
     <button class="nav-item" data-tab="withdrawals">💸 निकासी व कमीशन</button>
     <button class="nav-item" data-tab="banners">🖼️ होम बैनर</button>
     <button class="nav-item" data-tab="broadcast">📢 सभी को सूचना</button>
@@ -254,6 +256,8 @@ const TAB_META = {
   disputes: ['शिकायत केंद्र', 'मदद और सुरक्षा से आई सभी शिकायतें'],
   drivers: ['ड्राइवर प्रबंधन', 'सभी ड्राइवर, वेरीफाइड, पेंडिंग दस्तावेज़ और अप्रूवल नियंत्रण'],
   services: ['सर्विस प्रबंधन', 'Bike, Car, Auto, E-Rickshaw आदि सर्विस जोड़ें, एडिट या चालू/बंद करें'],
+  zones: ['ज़ोन / एरिया प्रबंधन', 'जहाँ-जहाँ ChaloGo की सेवाएँ चालू हैं उन्हें नियंत्रित करें'],
+  coupons: ['कूपन और डिस्काउंट', 'प्रोमो कूपन बनाएँ और छूट नियंत्रित करें'],
   withdrawals: ['निकासी अनुरोध व कमीशन इतिहास', 'ड्राइवर पेमेंट अनुरोध और कमीशन रिकॉर्ड'],
   banners: ['होम पेज बैनर', 'ऐप के होम पेज का बैनर यहीं से बदलें — तुरंत लाइव अपडेट!'],
   broadcast: ['सभी को सूचना भेजें', 'टेक्स्ट + बैनर फ़ोटो के साथ हर ChaloGo फ़ोन पर नोटिफिकेशन भेजें'],
@@ -363,6 +367,8 @@ async function loadTab(tab) {
     if (tab === 'disputes') return await renderDisputes(content);
     if (tab === 'drivers') return await renderDrivers(content);
     if (tab === 'services') return await renderServices(content);
+    if (tab === 'zones') return await renderZones(content);
+    if (tab === 'coupons') return await renderCoupons(content);
     if (tab === 'withdrawals') return await renderWithdrawals(content);
     if (tab === 'banners') return await renderBanners(content);
     if (tab === 'broadcast') return await renderBroadcast(content);
@@ -884,6 +890,95 @@ async function renderServices(el) {
   });
   window.toggleSvc = async (id) => { await api('/api/admin/services/' + encodeURIComponent(id) + '/toggle', { method:'POST' }); renderServices(el); };
   window.delSvc = async (id) => { if (!confirm('हटाएँ?')) return; await api('/api/admin/services/' + encodeURIComponent(id), { method:'DELETE' }); renderServices(el); };
+}
+
+async function renderZones(el) {
+  const data = await api('/api/admin/zones');
+  const list = data.zones || [];
+  el.innerHTML = `
+    <div class="card" style="max-width:660px;">
+      <div class="card-head"><h2>नया सर्विस ज़ोन जोड़ें</h2></div>
+      <form id="zForm">
+        <div class="fare-grid">
+          <div class="field"><label>ज़ोन नाम</label><input id="zName" required placeholder="जैसे: सीतापुर–लखनऊ" /></div>
+          <div class="field"><label>जिला</label><input id="zDist" placeholder="Sitapur" /></div>
+          <div class="field"><label>राज्य</label><input id="zState" value="Uttar Pradesh" /></div>
+          <div class="field"><label>दायरा (km)</label><input id="zRad" type="number" value="40" /></div>
+        </div>
+        <button class="btn-primary" type="submit" style="max-width:220px;">➕ ज़ोन जोड़ें</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>सभी सर्विस ज़ोन (${list.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>नाम</th><th>जिला / राज्य</th><th>दायरा</th><th>स्टेटस</th><th>कार्रवाई</th></tr></thead>
+        <tbody>${list.map(z => `<tr>
+          <td><b>${esc(z.name)}</b></td><td>${esc(z.district)}, ${esc(z.state)}</td><td>${z.radius_km} km</td>
+          <td>${z.is_active ? '<span class="pill p-green">चालू</span>' : '<span class="pill p-gray">बंद</span>'}</td>
+          <td><button class="btn-sm" onclick="toggleZone('${esc(z.id)}')">${z.is_active?'बंद करें':'चालू करें'}</button></td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+  document.getElementById('zForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/zones', { method:'POST', body: JSON.stringify({
+        name: document.getElementById('zName').value.trim(),
+        district: document.getElementById('zDist').value.trim(),
+        state: document.getElementById('zState').value.trim(),
+        radiusKm: Number(document.getElementById('zRad').value),
+      })});
+      toast('ज़ोन जोड़ दिया गया! ✅'); renderZones(el);
+    } catch (ex) { toast(ex.message, true); }
+  });
+  window.toggleZone = async (id) => { await api('/api/admin/zones/' + encodeURIComponent(id) + '/toggle', { method:'POST' }); renderZones(el); };
+}
+
+async function renderCoupons(el) {
+  const data = await api('/api/admin/coupons');
+  const list = data.coupons || [];
+  el.innerHTML = `
+    <div class="card" style="max-width:660px;">
+      <div class="card-head"><h2>नया प्रोमो कूपन बनाएँ</h2></div>
+      <form id="cpForm">
+        <div class="fare-grid">
+          <div class="field"><label>कोड (जैसे: CHALO50)</label><input id="cpCode" required placeholder="CHALO50" /></div>
+          <div class="field"><label>शीर्षक</label><input id="cpTitle" placeholder="पहली राइड पर छूट" /></div>
+          <div class="field"><label>प्रकार</label><select id="cpType"><option value="percent">प्रतिशत (%)</option><option value="flat">सीधी छूट (₹)</option></select></div>
+          <div class="field"><label>मान (% या ₹)</label><input id="cpVal" type="number" required value="20" /></div>
+          <div class="field"><label>अधिकतम छूट (₹)</label><input id="cpMax" type="number" value="50" /></div>
+          <div class="field"><label>न्यूनतम किराया (₹)</label><input id="cpMin" type="number" value="40" /></div>
+        </div>
+        <button class="btn-primary" type="submit" style="max-width:220px;">🎟️ कूपन सेव करें</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>सभी कूपन (${list.length})</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>कोड</th><th>विवरण</th><th>छूट</th><th>अधिकतम / न्यूनतम</th><th>हटाएँ</th></tr></thead>
+        <tbody>${list.map(c => `<tr>
+          <td><b>${esc(c.code)}</b></td><td>${esc(c.title||'—')}</td>
+          <td>${c.discount_type==='flat' ? '₹'+c.discount_value : c.discount_value+'%'}</td>
+          <td>₹${c.max_discount} / ₹${c.min_fare}</td>
+          <td><button class="btn-sm btn-danger" onclick="delCoupon('${esc(c.id)}')">हटाएँ</button></td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+  document.getElementById('cpForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/coupons', { method:'POST', body: JSON.stringify({
+        code: document.getElementById('cpCode').value.trim(),
+        title: document.getElementById('cpTitle').value.trim(),
+        discountType: document.getElementById('cpType').value,
+        discountValue: Number(document.getElementById('cpVal').value),
+        maxDiscount: Number(document.getElementById('cpMax').value),
+        minFare: Number(document.getElementById('cpMin').value),
+      })});
+      toast('कूपन सेव हो गया! 🎟️'); renderCoupons(el);
+    } catch (ex) { toast(ex.message, true); }
+  });
+  window.delCoupon = async (id) => { if (!confirm('कूपन हटाएँ?')) return; await api('/api/admin/coupons/' + encodeURIComponent(id), { method:'DELETE' }); renderCoupons(el); };
 }
 
 async function renderWithdrawals(el) {

@@ -84,6 +84,41 @@ async function handlePartnerRoutes({ db, method, pathname, req, body, url }) {
     return { status: 200, payload: { ok: true, services: rows.map(serializeService) } };
   }
 
+  // GET /api/zones — Public list of active operational zones / service areas
+  if (method === 'GET' && pathname === '/api/zones') {
+    const zones = db.prepare('SELECT * FROM service_areas WHERE is_active = 1 ORDER BY name ASC').all();
+    return { status: 200, payload: { ok: true, zones } };
+  }
+
+  // POST /api/coupons/apply — Real backend coupon validation & discount calculation
+  if (method === 'POST' && pathname === '/api/coupons/apply') {
+    const code = String(body.code || '').trim().toUpperCase();
+    const fareAmount = Number(body.fareAmount || 0);
+    if (!code) throw new HttpError(400, 'कृपया कूपन कोड डालें।', 'missing_code');
+    const c = db.prepare('SELECT * FROM coupons WHERE UPPER(code) = ? AND is_active = 1').get(code);
+    if (!c) throw new HttpError(404, 'यह कूपन कोड अमान्य है या बंद हो चुका है।', 'invalid_coupon');
+    if (c.expires_at && new Date(c.expires_at).getTime() < Date.now()) {
+      throw new HttpError(410, 'इस कूपन की समय सीमा समाप्त हो चुकी है।', 'coupon_expired');
+    }
+    if (fareAmount < Number(c.min_fare || 0)) {
+      throw new HttpError(400, `यह कूपन ₹${c.min_fare} या उससे अधिक किराये पर लागू होगा।`, 'min_fare_not_met');
+    }
+    const rawDiscount = c.discount_type === 'flat'
+      ? Number(c.discount_value)
+      : (fareAmount * Number(c.discount_value)) / 100;
+    const discount = Math.min(fareAmount, Math.min(Number(c.max_discount || 100), Math.round(rawDiscount)));
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        code: c.code,
+        title: c.title || '',
+        discount,
+        finalAmount: Math.max(0, Math.round(fareAmount - discount)),
+      },
+    };
+  }
+
   // POST /api/referrals/validate — Validate a referral code
   if (method === 'POST' && pathname === '/api/referrals/validate') {
     const code = String(body.code || '').trim().toUpperCase();

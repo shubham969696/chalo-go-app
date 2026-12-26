@@ -18,6 +18,7 @@ import '../widgets/figma_widgets.dart';
 /// - OTP Step: Shield header, 6 individual digit boxes, Verify & Continue, 30s Resend timer
 class LoginScreen extends StatefulWidget {
   final ApiService api;
+  final String role; // 'customer' | 'driver'
   final VoidCallback onSuccess;
   final VoidCallback onNeedsProfile;
   final VoidCallback? onBack;
@@ -25,6 +26,7 @@ class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
     required this.api,
+    this.role = 'customer',
     required this.onSuccess,
     required this.onNeedsProfile,
     this.onBack,
@@ -144,9 +146,13 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       final msg = e.toString().replaceFirst('Exception: ', '');
       setState(() {
-        _error = msg.contains('canceled') || msg.contains('cancelled')
-            ? 'Google लॉगिन रद्द किया गया।'
-            : 'Google लॉगिन नहीं हो सका: $msg';
+        if (msg.contains('TimeoutException')) {
+          _error = 'Google Play Services से जवाब नहीं मिला (SHA-1 या इंटरनेट चेक करें)। तब तक नीचे Gmail + पासवर्ड + OTP से लॉगिन करें!';
+        } else if (msg.contains('canceled') || msg.contains('cancelled')) {
+          _error = 'Google लॉगिन रद्द किया गया।';
+        } else {
+          _error = 'Google लॉगिन नहीं हो सका: $msg';
+        }
       });
     } finally {
       if (mounted) setState(() => _googleLoading = false);
@@ -587,19 +593,45 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildAuthView(AppStrings s) {
+    final isDriver = widget.role == 'driver';
+    final primaryAccent = isDriver ? _orange : _blue;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Hero Title (exact layout from reference screenshots!)
+        if (isDriver)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: _orange.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _orange.withValues(alpha: 0.4)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.directions_car_rounded, size: 16, color: _orange),
+                SizedBox(width: 6),
+                Text('ChaloGo Partner', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: _orange)),
+              ],
+            ),
+          ),
+        // Hero Title (Customer vs Driver Partner)
         Text(
-          _isSignup ? 'Create your account 🚀' : "Let's you in 👋",
+          _isSignup
+              ? (isDriver ? 'Join as Driver Partner 🚀' : 'Create your account 🚀')
+              : (isDriver ? 'Partner Login 🚗' : "Let's you in 👋"),
           style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: AppTheme.textDark, letterSpacing: -0.4),
         ),
         const SizedBox(height: 4),
         Text(
           _isSignup
-              ? 'Complete your details to get started with ChaloGo.'
-              : 'Welcome back! Login with Gmail OTP or Google.',
+              ? (isDriver
+                  ? 'Register to start accepting rides and earning daily.'
+                  : 'Complete your details to get started with ChaloGo.')
+              : (isDriver
+                  ? 'Welcome back Partner! Login with Gmail OTP or Google.'
+                  : 'Welcome back! Login with Gmail OTP or Google.'),
           style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 16),
@@ -612,10 +644,10 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Row(
             children: [
               Expanded(
-                child: _AuthTabBtn(active: !_isSignup, label: 'लॉगिन (Login)', activeColor: _blue, onTap: () => _switchMode(false)),
+                child: _AuthTabBtn(active: !_isSignup, label: 'लॉगिन (Login)', activeColor: primaryAccent, onTap: () => _switchMode(false)),
               ),
               Expanded(
-                child: _AuthTabBtn(active: _isSignup, label: 'साइनअप (Sign Up)', activeColor: _orange, onTap: () => _switchMode(true)),
+                child: _AuthTabBtn(active: _isSignup, label: 'साइनअप (Sign Up)', activeColor: isDriver ? _blue : _orange, onTap: () => _switchMode(true)),
               ),
             ],
           ),

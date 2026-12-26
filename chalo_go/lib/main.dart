@@ -147,6 +147,7 @@ class _ChaloGoAppState extends State<ChaloGoApp> {
       // Step 3: Shared Real Login (Customer OR Driver)
       home = LoginScreen(
         api: _api,
+        role: _selectedRole ?? 'customer',
         onBack: () => setState(() => _selectedRole = null),
         onNeedsProfile: () {
           setState(() => _needsProfile = true);

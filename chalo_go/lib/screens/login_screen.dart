@@ -231,7 +231,11 @@ class _LoginScreenState extends State<LoginScreen> {
         final refCode = _referralCtrl.text.trim().toUpperCase();
         if (refCode.isNotEmpty) {
           try {
-            await widget.api.applyReferral(code: refCode);
+            await widget.api.saveCustomerSetup(
+              name: _nameCtrl.text.trim(),
+              gender: _gender,
+              referralCode: refCode,
+            );
           } catch (_) {
             // Non-blocking: account is already created
           }
@@ -547,7 +551,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             final code = _referralCtrl.text.trim().toUpperCase();
                                             if (code.isEmpty) return;
                                             try {
-                                              final r = await widget.api.validateReferral(code);
+                                              final r = await widget.api.validateReferralCode(code);
                                               if (!mounted) return;
                                               setState(() {
                                                 _referralValid = r['valid'] == true;

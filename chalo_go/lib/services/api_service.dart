@@ -149,7 +149,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final res = await http
         .post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 60));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 401 && token != null && !path.startsWith('/api/auth/')) {
       await handleSessionExpired();
@@ -163,7 +163,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> _put(String path, Map<String, dynamic> body) async {
     final res = await http
         .put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 60));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 401 && token != null) {
       await handleSessionExpired();
@@ -177,7 +177,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> _get(String path) async {
     final res = await http
         .get(Uri.parse('$baseUrl$path'), headers: _headers)
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 60));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 401 && token != null) {
       await handleSessionExpired();
@@ -190,7 +190,7 @@ class ApiService extends ChangeNotifier {
 
   Future<Map<String, dynamic>> checkServerHealth() async {
     final uri = Uri.parse('$baseUrl/api/health');
-    final res = await http.get(uri).timeout(const Duration(seconds: 30));
+    final res = await http.get(uri).timeout(const Duration(seconds: 60));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode < 200 || res.statusCode >= 300 || data['ok'] != true) {
       throw Exception('Health check failed');

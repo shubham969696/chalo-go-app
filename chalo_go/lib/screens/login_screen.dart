@@ -96,14 +96,14 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      final data = await widget.api.requestOtp(digits);
+      final devOtp = await widget.api.requestOtp(digits);
       if (!mounted) return;
       setState(() {
         _phone = digits;
         _otpStep = true;
-        _infoMsg = data['message']?.toString();
-        _devOtp = data['devOtp']?.toString();
-        if (_devOtp != null) _otpCtrl.text = _devOtp!;
+        _infoMsg = 'आपके WhatsApp नंबर +91 $digits पर 6-अंकों का OTP भेजा गया है।';
+        _devOtp = devOtp;
+        if (_devOtp != null && _devOtp!.isNotEmpty) _otpCtrl.text = _devOtp!;
       });
       _startResendTimer();
       _otpFocus.requestFocus();
@@ -132,7 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await widget.api.verifyOtp(_phone, otp);
       if (!mounted) return;
       final user = widget.api.user;
-      final needsDetails = user == null || user.name.trim().isEmpty;
+      final needsDetails = user == null || (user.name ?? '').trim().isEmpty;
       if (needsDetails) {
         widget.onNeedsProfile();
       } else {

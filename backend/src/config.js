@@ -134,6 +134,14 @@ module.exports = {
     redirectUri: process.env.DIGILOCKER_REDIRECT_URI || '',
   },
 
+  // OpenWA-OTP WhatsApp OTP Service (secondary number: 916388186946)
+  openwa: {
+    baseUrl: (process.env.OPENWA_BASE_URL || '').replace(/\/+$/, ''),
+    appSlug: process.env.OPENWA_APP_SLUG || 'chalogo',
+    apiKey: process.env.OPENWA_API_KEY || '',
+    senderNumber: process.env.OPENWA_SENDER_NUMBER || '916388186946',
+  },
+
   // Prohibited parcel items (PDF Section 6 & 13)
   prohibitedItems: [
     'weapons_explosives',

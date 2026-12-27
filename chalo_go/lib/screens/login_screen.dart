@@ -632,8 +632,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ? 'Register to start accepting rides and earning daily.'
                   : 'Complete your details to get started with ChaloGo.')
               : (isDriver
-                  ? 'Welcome back Partner! Login with Gmail OTP or Google.'
-                  : 'Welcome back! Login with Gmail OTP or Google.'),
+                  ? 'Welcome back Partner! Login with OTP.'
+                  : 'Welcome back! Login with OTP.'),
           style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 16),
@@ -842,28 +842,10 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
 
         if (!_isSignup) ...[
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: OutlinedButton(
-              onPressed: _googleLoading ? null : _signInWithGoogle,
-              style: OutlinedButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.94),
-                side: const BorderSide(color: Color(0xFFD5E2F2)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              child: _googleLoading
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFFDB4437)),
-                        SizedBox(width: 4),
-                        Text('Google अकाउंट से लॉगिन करें', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                      ],
-                    ),
-            ),
+          const SizedBox(height: 12),
+          const FigmaInfoBanner(
+            icon: Icons.verified_user_outlined,
+            text: 'लॉगिन OTP आपके रजिस्टर्ड Gmail / WhatsApp पर सुरक्षित रूप से भेजा जाता है।',
           ),
         ],
       ],

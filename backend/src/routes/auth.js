@@ -582,12 +582,13 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     };
   }
 
-  // POST /api/auth/request-otp
+  // POST /api/auth/request-otp — Sends real WhatsApp OTP via OpenWA-OTP (or dev OTP in local mode)
   if (method === 'POST' && pathname === '/api/auth/request-otp') {
-    if (config.authMode === 'firebase' && !config.exposeDevOtp) {
+    const waReady = isOpenWaConfigured();
+    if (config.authMode === 'firebase' && !config.exposeDevOtp && !waReady) {
       throw new HttpError(
         403,
-        'प्रोडक्शन में कृपया Firebase Phone Auth OTP से लॉगिन करें।',
+        'WhatsApp OTP सेवा अभी उपलब्ध नहीं है।',
         'use_firebase_auth'
       );
     }
@@ -610,14 +611,28 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       VALUES (?, ?, ?, 'login', ?, 0, ?)
     `).run(crypto.randomUUID(), phone, sha256(code), expiresAt, new Date(now).toISOString());
 
+    let whatsappSent = false;
+    let waError = null;
+    if (waReady) {
+      try {
+        const waRes = await sendWhatsAppOtp(phone, code);
+        whatsappSent = waRes.sent === true;
+      } catch (err) {
+        waError = err.message;
+      }
+    }
+
     const payload = {
       ok: true,
       phone,
       expiresAt,
       ttlMinutes: config.otpTtlMinutes,
-      message: 'OTP भेजा गया। (OTP sent successfully.)',
+      whatsappSent,
+      message: whatsappSent
+        ? `आपके WhatsApp नंबर +91 ${phone} पर 6-अंकों का OTP भेजा गया है।`
+        : (waError ? `WhatsApp OTP भेजने में दिक्कत आई (${waError})।` : 'OTP भेजा गया।'),
     };
-    if (config.exposeDevOtp) {
+    if (config.exposeDevOtp && !whatsappSent) {
       payload.devOtp = code;
     }
     return { status: 200, payload };

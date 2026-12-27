@@ -106,7 +106,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       throw new HttpError(409, 'इस मोबाइल नंबर से अकाउंट पहले से बना हुआ है। कृपया लॉगिन करें।', 'phone_exists');
     }
 
-    const sent = await issueEmailOtp(email, normalizedPhone);
+    const sent = await issueEmailOtp(email, phone);
     const payload = {
       ok: true,
       email,

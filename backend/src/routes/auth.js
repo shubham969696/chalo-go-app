@@ -5,6 +5,7 @@ const config = require('../config');
 const { writeAudit } = require('../db');
 const { verifyFirebaseIdToken } = require('../utils/firebase');
 const { sendOtpEmail } = require('../utils/mailer');
+const { isOpenWaConfigured, sendWhatsAppOtp } = require('../utils/openwa');
 const {
   HttpError,
   sha256,
@@ -19,8 +20,8 @@ const {
 } = require('../utils/http');
 
 async function handleAuthRoutes({ db, method, pathname, req, body }) {
-  // Helper: issue a fresh Gmail OTP code & deliver via Gmail SMTP / Resend
-  async function issueEmailOtp(email) {
+  // Helper: issue a fresh 6-digit OTP code & deliver via Gmail + WhatsApp (OpenWA-OTP)
+  async function issueEmailOtp(email, phone = null) {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const code = generateOtp(6);
@@ -30,8 +31,21 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       INSERT INTO email_otps (id, email, code_hash, expires_at, attempts, created_at)
       VALUES (?, ?, ?, ?, 0, ?)
     `).run(crypto.randomUUID(), email, sha256(code), expiresAt, nowIso);
+    let whatsappSent = false;
+    if (phone && isOpenWaConfigured()) {
+      try {
+        const waRes = await sendWhatsAppOtp(phone, code);
+        whatsappSent = waRes.sent === true;
+      } catch (_) {}
+    }
     const emailResult = await sendOtpEmail({ to: email, code, ttlMinutes: config.otpTtlMinutes });
-    return { code, expiresAt, emailSent: emailResult.sent, emailProvider: emailResult.provider };
+    return {
+      code,
+      expiresAt,
+      emailSent: emailResult.sent || whatsappSent,
+      whatsappSent,
+      emailProvider: whatsappSent ? 'openwa+gmail' : emailResult.provider,
+    };
   }
 
   function consumeValidEmailOtp(email, otp) {
@@ -92,7 +106,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       throw new HttpError(409, 'इस मोबाइल नंबर से अकाउंट पहले से बना हुआ है। कृपया लॉगिन करें।', 'phone_exists');
     }
 
-    const sent = await issueEmailOtp(email);
+    const sent = await issueEmailOtp(email, normalizedPhone);
     const payload = {
       ok: true,
       email,
@@ -186,7 +200,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     }
 
     // Strict 2FA: do NOT issue session token yet — send mandatory OTP strictly to registered Gmail!
-    const sent = await issueEmailOtp(user.email.toLowerCase());
+    const sent = await issueEmailOtp(user.email.toLowerCase(), user.phone);
     const payload = {
       ok: true,
       email: user.email.toLowerCase(),
@@ -248,7 +262,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       throw new HttpError(400, 'इस अकाउंट से कोई Gmail ID नहीं जुड़ी है।', 'email_missing');
     }
 
-    const sent = await issueEmailOtp(user.email.toLowerCase());
+    const sent = await issueEmailOtp(user.email.toLowerCase(), user.phone);
     const payload = {
       ok: true,
       email: user.email.toLowerCase(),

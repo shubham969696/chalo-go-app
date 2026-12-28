@@ -515,17 +515,15 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
 
     let isNewUser = false;
     if (!user) {
-      if (!rawPhone) {
-        throw new HttpError(400, 'रजिस्ट्रेशन के लिए 10 अंकों का मोबाइल नंबर अनिवार्य है।', 'phone_required');
-      }
       isNewUser = true;
       const userId = crypto.randomUUID();
+      const storedPhone = rawPhone || `pending:${userId}`;
       db.prepare(`
         INSERT INTO users (id, phone, name, email, gender, language, auth_provider, role_flags, status, terms_accepted_at, privacy_accepted_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, 'email', 'rider,sender', 'active', ?, ?, ?, ?)
       `).run(
         userId,
-        rawPhone,
+        storedPhone,
         name || null,
         email,
         gender,
@@ -541,7 +539,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
         action: 'user.registered_email_otp',
         entityType: 'user',
         entityId: userId,
-        newValue: { email, phone: rawPhone, gender },
+        newValue: { email, phone: storedPhone, gender },
       });
     } else {
       const nextPhone = rawPhone && String(user.phone).startsWith('pending:') ? rawPhone : user.phone;

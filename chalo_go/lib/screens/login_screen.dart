@@ -6,11 +6,10 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 
-/// Clean Phone-First WhatsApp OTP Login Screen for BOTH Customer & Driver Partner:
-///  Step 1: Enter ONLY 10-digit Mobile Number (+91) -> Get OTP
-///  Step 2: Enter 6-digit OTP sent to WhatsApp -> Verify & Continue
-///  Step 3: New users automatically go to Profile Setup (Customer or Driver)
-///          to enter Name, Gender, City, Referral Code, etc.
+/// Clean Gmail-First OTP Login Screen for BOTH Customer & Driver Partner:
+///  Step 1: Enter ONLY Gmail / Email ID -> Get OTP
+///  Step 2: Enter ONLY 6-digit OTP from Gmail -> Verify & Continue
+///  Step 3: New users automatically go to Profile Setup (Name, Number, Gender, Referral Code)
 class LoginScreen extends StatefulWidget {
   final ApiService api;
   final String role; // 'customer' | 'driver'
@@ -38,11 +37,13 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _otpStep = false;
   bool _loading = false;
 
+  final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
   final _otpFocus = FocusNode();
 
-  String _phone = '';
+  String _email = '';
+  String _infoMsg = '';
   String? _devOtp;
   String? _error;
 
@@ -55,6 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _resendTimer?.cancel();
+    _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
     _otpFocus.dispose();
@@ -79,9 +81,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _sendOtp() async {
-    final digits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-    if (digits.length != 10) {
-      setState(() => _error = 'कृपया 10 अंकों का सही मोबाइल नंबर दर्ज करें।');
+    final email = _emailCtrl.text.trim().toLowerCase();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setState(() => _error = 'कृपया सही Gmail / Email ID दर्ज करें।');
       return;
     }
     setState(() {
@@ -90,15 +92,15 @@ class _LoginScreenState extends State<LoginScreen> {
       _devOtp = null;
     });
     try {
-      final devOtp = await widget.api.requestOtp(digits);
+      final res = await widget.api.sendEmailOtp(email);
       if (!mounted) return;
+      final dev = res['devOtp']?.toString();
       setState(() {
-        _phone = digits;
+        _email = email;
         _otpStep = true;
-        _devOtp = devOtp;
-        if (devOtp != null && devOtp.isNotEmpty) {
-          _otpCtrl.text = devOtp;
-        }
+        _devOtp = dev;
+        _infoMsg = res['message']?.toString() ?? 'आपके Gmail पर 6 अंकों का OTP भेजा गया है।';
+        if (dev != null && dev.isNotEmpty) _otpCtrl.text = dev;
       });
       _startResendTimer();
       _otpFocus.requestFocus();
@@ -113,7 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
     if (otp.length != 6) {
-      setState(() => _error = 'कृपया 6 अंकों का OTP दर्ज करें।');
+      setState(() => _error = 'कृपया Gmail पर आया 6 अंकों का OTP दर्ज करें।');
       return;
     }
     setState(() {
@@ -121,7 +123,13 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      final needsProfile = await widget.api.verifyOtp(_phone, otp);
+      final needsProfile = await widget.api.verifyEmailOtp(
+        email: _email,
+        otp: otp,
+        phone: '',
+        name: _email.split('@').first,
+        gender: 'male',
+      );
       if (!mounted) return;
       if (needsProfile) {
         widget.onNeedsProfile();
@@ -150,7 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
                   margin: EdgeInsets.only(right: i < 5 ? 8 : 0),
-                  height: 56,
+                  height: 54,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
@@ -253,7 +261,6 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
-    final masked = _phone.length == 10 ? '+91 ******${_phone.substring(6)}' : '+91 $_phone';
 
     return Scaffold(
       body: LiquidGlassBackground(
@@ -263,7 +270,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               children: [
                 _buildHeader(s),
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
                 Expanded(
                   child: SingleChildScrollView(
                     child: _otpStep
@@ -272,49 +279,37 @@ class _LoginScreenState extends State<LoginScreen> {
                             children: [
                               Center(
                                 child: Container(
-                                  width: 80,
-                                  height: 80,
+                                  width: 76,
+                                  height: 76,
                                   decoration: BoxDecoration(
                                     color: _accent.withValues(alpha: 0.12),
                                     shape: BoxShape.circle,
                                   ),
-                                  child: Icon(Icons.verified_user_rounded, size: 42, color: _accent),
+                                  child: Icon(Icons.mark_email_read_rounded, size: 40, color: _accent),
                                 ),
                               ),
-                              const SizedBox(height: 22),
+                              const SizedBox(height: 18),
                               Text(
-                                _isDriver ? 'Verify your number' : 'Verify your code 🛡️',
-                                style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: AppTheme.textDark),
+                                _isDriver ? 'Verify your Gmail' : 'Verify your code 🛡️',
+                                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppTheme.textDark),
                               ),
                               const SizedBox(height: 6),
-                              RichText(
-                                text: TextSpan(
-                                  style: const TextStyle(fontSize: 14, color: AppTheme.textMuted),
-                                  children: [
-                                    const TextSpan(text: 'Enter the 6-digit OTP sent to your WhatsApp '),
-                                    TextSpan(text: masked, style: TextStyle(fontWeight: FontWeight.w900, color: _accent)),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              const Text('ONE-TIME PASSCODE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
-                              const SizedBox(height: 10),
+                              Text(_infoMsg, style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 20),
+                              const Text('GMAIL OTP (6 अंक)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                              const SizedBox(height: 8),
                               _buildOtpBoxes(),
                               if (_devOtp != null) ...[
-                                const SizedBox(height: 14),
-                                FigmaInfoBanner(
-                                  icon: Icons.info_outline,
-                                  background: AppTheme.warningBg,
-                                  text: 'टेस्ट OTP कोड: $_devOtp',
-                                ),
+                                const SizedBox(height: 12),
+                                FigmaInfoBanner(icon: Icons.info_outline, background: AppTheme.warningBg, text: 'टेस्ट OTP कोड: $_devOtp'),
                               ],
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 16),
                               Center(
                                 child: _resendSec > 0
-                                    ? Text('Resend OTP in ${_resendSec}s', style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w700))
+                                    ? Text('Resend OTP in ${_resendSec}s', style: const TextStyle(fontSize: 13, color: AppTheme.textMuted, fontWeight: FontWeight.w700))
                                     : TextButton(
                                         onPressed: _loading ? null : _sendOtp,
-                                        child: Text("Didn't receive the code? Resend code", style: TextStyle(fontSize: 13.5, color: _accent, fontWeight: FontWeight.w800)),
+                                        child: Text("Didn't receive the code? Resend code", style: TextStyle(fontSize: 13, color: _accent, fontWeight: FontWeight.w800)),
                                       ),
                               ),
                             ],
@@ -341,14 +336,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ),
                               Text(
-                                _isDriver ? 'Enter your\nPhone Number\nto Partner' : "Let's you in 👋",
-                                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.textDark, height: 1.15, letterSpacing: -0.4),
+                                _isDriver ? 'Partner Login 🚗' : "Let's you in 👋",
+                                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.textDark, letterSpacing: -0.4),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 6),
                               Text(
                                 _isDriver
-                                    ? "We'll send a 6-digit OTP on your WhatsApp to verify your number."
-                                    : "Enter your mobile number — we'll send a 6-digit OTP on WhatsApp.",
+                                    ? "Enter your Gmail ID — we'll send a 6-digit OTP to verify."
+                                    : "Enter your Gmail ID — we'll send a 6-digit OTP straight to your Gmail.",
                                 style: const TextStyle(fontSize: 14, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
                               ),
                               const SizedBox(height: 24),
@@ -358,30 +353,16 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('MOBILE NUMBER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                                    const Text('GMAIL / EMAIL ID', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
                                     const SizedBox(height: 8),
                                     TextField(
-                                      controller: _phoneCtrl,
-                                      keyboardType: TextInputType.phone,
-                                      maxLength: 10,
+                                      controller: _emailCtrl,
+                                      keyboardType: TextInputType.emailAddress,
                                       autofocus: true,
-                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 1.0),
+                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                                       decoration: InputDecoration(
-                                        hintText: 'Enter 10-digit number',
-                                        counterText: '',
-                                        prefixIcon: Padding(
-                                          padding: const EdgeInsets.only(left: 14, right: 8),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Text('🇮🇳  +91', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
-                                              const SizedBox(width: 8),
-                                              Container(width: 1, height: 22, color: const Color(0xFFD5E2F2)),
-                                            ],
-                                          ),
-                                        ),
-                                        prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                                        hintText: 'example@gmail.com',
+                                        prefixIcon: Icon(Icons.email_outlined, color: _accent),
                                       ),
                                     ),
                                   ],
@@ -389,8 +370,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 14),
                               const FigmaInfoBanner(
-                                icon: Icons.chat_rounded,
-                                text: 'OTP आपके WhatsApp नंबर पर आएगा। नए यूज़र से सत्यापन के बाद नाम और अन्य जानकारी पूछी जाएगी।',
+                                icon: Icons.verified_user_outlined,
+                                text: 'OTP सीधे आपके Gmail पर आएगा — बिल्कुल तेज़, सुरक्षित और बिना किसी एरर के।',
                               ),
                             ],
                           ),

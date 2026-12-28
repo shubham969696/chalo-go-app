@@ -628,7 +628,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
         ? 'आपके WhatsApp पर 6 अंकों का OTP भेजा गया है।'
         : 'OTP भेजा गया। (OTP sent successfully.)',
     };
-    if (config.exposeDevOtp || !whatsappSent) {
+    if (!whatsappSent && config.exposeDevOtp) {
       payload.devOtp = code;
     }
     return { status: 200, payload };

@@ -142,6 +142,11 @@ module.exports = {
     senderNumber: process.env.OPENWA_SENDER_NUMBER || '916388186946',
   },
 
+  // Fast2SMS Official Indian SMS OTP Gateway (https://www.fast2sms.com/)
+  fast2sms: {
+    apiKey: process.env.FAST2SMS_API_KEY || '',
+  },
+
   // Prohibited parcel items (PDF Section 6 & 13)
   prohibitedItems: [
     'weapons_explosives',

@@ -6,6 +6,7 @@ const { writeAudit } = require('../db');
 const { verifyFirebaseIdToken } = require('../utils/firebase');
 const { sendOtpEmail } = require('../utils/mailer');
 const { isOpenWaConfigured, sendWhatsAppOtp } = require('../utils/openwa');
+const { isFast2SmsConfigured, sendFast2SmsOtp } = require('../utils/fast2sms');
 const {
   HttpError,
   sha256,
@@ -584,7 +585,7 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
 
   // POST /api/auth/request-otp
   if (method === 'POST' && pathname === '/api/auth/request-otp') {
-    if (config.authMode === 'firebase' && !config.exposeDevOtp && !isOpenWaConfigured()) {
+    if (config.authMode === 'firebase' && !config.exposeDevOtp && !isOpenWaConfigured() && !isFast2SmsConfigured()) {
       throw new HttpError(
         403,
         'OTP सेवा अभी उपलब्ध नहीं है। कृपया सपोर्ट से संपर्क करें।',
@@ -610,25 +611,37 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       VALUES (?, ?, ?, 'login', ?, 0, ?)
     `).run(crypto.randomUUID(), phone, sha256(code), expiresAt, new Date(now).toISOString());
 
+    let smsSent = false;
+    if (isFast2SmsConfigured()) {
+      try {
+        const smsRes = await sendFast2SmsOtp(phone, code);
+        smsSent = smsRes.sent === true;
+      } catch (_) {}
+    }
+
     let whatsappSent = false;
-    if (isOpenWaConfigured()) {
+    if (!smsSent && isOpenWaConfigured()) {
       try {
         const waRes = await sendWhatsAppOtp(phone, code);
         whatsappSent = waRes.sent === true;
       } catch (_) {}
     }
 
+    const delivered = smsSent || whatsappSent;
     const payload = {
       ok: true,
       phone,
       expiresAt,
       ttlMinutes: config.otpTtlMinutes,
+      smsSent,
       whatsappSent,
-      message: whatsappSent
-        ? 'आपके WhatsApp पर 6 अंकों का OTP भेजा गया है।'
-        : 'OTP भेजा गया। (OTP sent successfully.)',
+      message: smsSent
+        ? 'आपके मोबाइल नंबर पर SMS OTP भेजा गया है।'
+        : (whatsappSent
+            ? 'आपके WhatsApp पर 6 अंकों का OTP भेजा गया है।'
+            : 'OTP भेजा गया। (OTP sent successfully.)'),
     };
-    if (!whatsappSent && config.exposeDevOtp) {
+    if (!delivered && config.exposeDevOtp) {
       payload.devOtp = code;
     }
     return { status: 200, payload };

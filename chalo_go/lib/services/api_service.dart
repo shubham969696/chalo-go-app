@@ -7,7 +7,7 @@ import '../models/models.dart';
 import 'places_service.dart';
 
 /// Unified Chalo Go API client + offline demo prototype fallback.
-/// - Connects to real Node.js + SQLite backend at `baseUrl` (default: Android emulator localhost http://10.0.2.2:4000).
+/// - Connects to real Node.js + SQLite backend at `baseUrl` (default: live Render server https://chalo-go-api.onrender.com).
 /// - If backend is unreachable or user enables Demo Mode, seamlessly executes in-memory mock workflow
 ///   (matching blueprint Section 14 & 16 clickable prototype recommendation).
 class ApiService extends ChangeNotifier {
@@ -17,7 +17,7 @@ class ApiService extends ChangeNotifier {
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:4000',
+    defaultValue: 'https://chalo-go-api.onrender.com',
   );
 
   String baseUrl = _envBaseUrl;

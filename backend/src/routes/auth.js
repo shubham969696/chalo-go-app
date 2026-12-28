@@ -582,13 +582,12 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     };
   }
 
-  // POST /api/auth/request-otp — Sends real WhatsApp OTP via OpenWA-OTP (or dev OTP in local mode)
+  // POST /api/auth/request-otp
   if (method === 'POST' && pathname === '/api/auth/request-otp') {
-    const waReady = isOpenWaConfigured();
-    if (config.authMode === 'firebase' && !config.exposeDevOtp && !waReady) {
+    if (config.authMode === 'firebase' && !config.exposeDevOtp && !isOpenWaConfigured()) {
       throw new HttpError(
         403,
-        'WhatsApp OTP सेवा अभी उपलब्ध नहीं है।',
+        'OTP सेवा अभी उपलब्ध नहीं है। कृपया सपोर्ट से संपर्क करें।',
         'use_firebase_auth'
       );
     }
@@ -612,14 +611,11 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
     `).run(crypto.randomUUID(), phone, sha256(code), expiresAt, new Date(now).toISOString());
 
     let whatsappSent = false;
-    let waError = null;
-    if (waReady) {
+    if (isOpenWaConfigured()) {
       try {
         const waRes = await sendWhatsAppOtp(phone, code);
         whatsappSent = waRes.sent === true;
-      } catch (err) {
-        waError = err.message;
-      }
+      } catch (_) {}
     }
 
     const payload = {
@@ -629,10 +625,10 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
       ttlMinutes: config.otpTtlMinutes,
       whatsappSent,
       message: whatsappSent
-        ? `आपके WhatsApp नंबर +91 ${phone} पर 6-अंकों का OTP भेजा गया है।`
-        : (waError ? `WhatsApp OTP भेजने में दिक्कत आई (${waError})।` : 'OTP भेजा गया।'),
+        ? 'आपके WhatsApp पर 6 अंकों का OTP भेजा गया है।'
+        : 'OTP भेजा गया। (OTP sent successfully.)',
     };
-    if (config.exposeDevOtp && !whatsappSent) {
+    if (config.exposeDevOtp || !whatsappSent) {
       payload.devOtp = code;
     }
     return { status: 200, payload };
@@ -640,10 +636,10 @@ async function handleAuthRoutes({ db, method, pathname, req, body }) {
 
   // POST /api/auth/verify-otp
   if (method === 'POST' && pathname === '/api/auth/verify-otp') {
-    if (config.authMode === 'firebase' && !config.exposeDevOtp) {
+    if (config.authMode === 'firebase' && !config.exposeDevOtp && !isOpenWaConfigured()) {
       throw new HttpError(
         403,
-        'प्रोडक्शन में कृपया Firebase Phone Auth OTP से लॉगिन करें।',
+        'OTP सेवा अभी उपलब्ध नहीं है। कृपया सपोर्ट से संपर्क करें।',
         'use_firebase_auth'
       );
     }

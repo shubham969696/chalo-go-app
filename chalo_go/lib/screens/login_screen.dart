@@ -6,11 +6,11 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/figma_widgets.dart';
 
-/// Clean Phone-First Login Screen for BOTH Customer (`Book Ride`) and Driver Partner (`Start Driving`):
-/// 1. Enter 10-digit Mobile Number only
-/// 2. Verify 6-digit OTP sent via WhatsApp (OpenWA-OTP)
-/// 3. If new user / incomplete profile -> routes straight to Profile Setup (Name, Gender, Referral, etc.)
-///    If returning user -> routes straight to Dashboard!
+/// Clean Phone-First WhatsApp OTP Login Screen for BOTH Customer & Driver Partner:
+///  Step 1: Enter ONLY 10-digit Mobile Number (+91) -> Get OTP
+///  Step 2: Enter 6-digit OTP sent to WhatsApp -> Verify & Continue
+///  Step 3: New users automatically go to Profile Setup (Customer or Driver)
+///          to enter Name, Gender, City, Referral Code, etc.
 class LoginScreen extends StatefulWidget {
   final ApiService api;
   final String role; // 'customer' | 'driver'
@@ -37,7 +37,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _otpStep = false;
   bool _loading = false;
-  bool _termsAccepted = true;
 
   final _phoneCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
@@ -45,11 +44,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String _phone = '';
   String? _devOtp;
-  String? _infoMsg;
   String? _error;
 
   Timer? _resendTimer;
   int _resendSec = 0;
+
+  bool get _isDriver => widget.role == 'driver';
+  Color get _accent => _isDriver ? _orange : _blue;
 
   @override
   void dispose() {
@@ -83,34 +84,27 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _error = 'कृपया 10 अंकों का सही मोबाइल नंबर दर्ज करें।');
       return;
     }
-    if (!_termsAccepted) {
-      setState(() => _error = 'आगे बढ़ने के लिए कृपया नियम व शर्तें स्वीकार करें।');
-      return;
-    }
-
     setState(() {
       _loading = true;
       _error = null;
-      _infoMsg = null;
       _devOtp = null;
     });
-
     try {
       final devOtp = await widget.api.requestOtp(digits);
       if (!mounted) return;
       setState(() {
         _phone = digits;
         _otpStep = true;
-        _infoMsg = 'आपके WhatsApp नंबर +91 $digits पर 6-अंकों का OTP भेजा गया है।';
         _devOtp = devOtp;
-        if (_devOtp != null && _devOtp!.isNotEmpty) _otpCtrl.text = _devOtp!;
+        if (devOtp != null && devOtp.isNotEmpty) {
+          _otpCtrl.text = devOtp;
+        }
       });
       _startResendTimer();
       _otpFocus.requestFocus();
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-      }
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -119,37 +113,83 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
     if (otp.length != 6) {
-      setState(() => _error = 'कृपया WhatsApp पर आया 6 अंकों का OTP दर्ज करें।');
+      setState(() => _error = 'कृपया 6 अंकों का OTP दर्ज करें।');
       return;
     }
-
     setState(() {
       _loading = true;
       _error = null;
     });
-
     try {
-      await widget.api.verifyOtp(_phone, otp);
+      final needsProfile = await widget.api.verifyOtp(_phone, otp);
       if (!mounted) return;
-      final user = widget.api.user;
-      final needsDetails = user == null || (user.name ?? '').trim().isEmpty;
-      if (needsDetails) {
+      if (needsProfile) {
         widget.onNeedsProfile();
       } else {
         widget.onSuccess();
       }
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-      }
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  String get _maskedPhone {
-    if (_phone.length < 4) return '+91 $_phone';
-    return '+91 ******${_phone.substring(_phone.length - 4)}';
+  Widget _buildOtpBoxes() {
+    final value = _otpCtrl.text;
+    return GestureDetector(
+      onTap: () => _otpFocus.requestFocus(),
+      child: Stack(
+        children: [
+          Row(
+            children: List.generate(6, (i) {
+              final hasChar = i < value.length;
+              final isFocused = i == value.length;
+              return Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  margin: EdgeInsets.only(right: i < 5 ? 8 : 0),
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isFocused ? _accent : (hasChar ? _accent.withValues(alpha: 0.55) : const Color(0xFFD5E2F2)),
+                      width: isFocused ? 2.0 : 1.2,
+                    ),
+                    boxShadow: isFocused
+                        ? [BoxShadow(color: _accent.withValues(alpha: 0.14), blurRadius: 8, offset: const Offset(0, 2))]
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    hasChar ? value[i] : '–',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: hasChar ? AppTheme.textDark : AppTheme.textMuted.withValues(alpha: 0.4),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+          Opacity(
+            opacity: 0.0,
+            child: TextField(
+              controller: _otpCtrl,
+              focusNode: _otpFocus,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(counterText: '', border: InputBorder.none),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildHeader(AppStrings s) {
@@ -204,76 +244,16 @@ class _LoginScreenState extends State<LoginScreen> {
             minimumSize: Size.zero,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          child: Text(
-            s.isHi ? 'EN' : 'हिंदी',
-            style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w800, fontSize: 12.5),
-          ),
+          child: Text(s.isHi ? 'EN' : 'हिंदी', style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w800, fontSize: 12.5)),
         ),
       ],
-    );
-  }
-
-  Widget _buildOtpBoxes(Color accent) {
-    final value = _otpCtrl.text;
-    return GestureDetector(
-      onTap: () => _otpFocus.requestFocus(),
-      child: Stack(
-        children: [
-          Row(
-            children: List.generate(6, (i) {
-              final hasChar = i < value.length;
-              final isFocused = i == value.length;
-              return Expanded(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  margin: EdgeInsets.only(right: i < 5 ? 8 : 0),
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isFocused ? accent : (hasChar ? accent.withValues(alpha: 0.5) : const Color(0xFFD5E2F2)),
-                      width: isFocused ? 2.0 : 1.2,
-                    ),
-                    boxShadow: isFocused
-                        ? [BoxShadow(color: accent.withValues(alpha: 0.14), blurRadius: 8, offset: const Offset(0, 2))]
-                        : null,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    hasChar ? value[i] : '–',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      color: hasChar ? AppTheme.textDark : AppTheme.textMuted.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-          Opacity(
-            opacity: 0.0,
-            child: TextField(
-              controller: _otpCtrl,
-              focusNode: _otpFocus,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(counterText: '', border: InputBorder.none),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings(widget.api.language);
-    final isDriver = widget.role == 'driver';
-    final accent = isDriver ? _orange : _blue;
+    final masked = _phone.length == 10 ? '+91 ******${_phone.substring(6)}' : '+91 $_phone';
 
     return Scaffold(
       body: LiquidGlassBackground(
@@ -283,14 +263,141 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               children: [
                 _buildHeader(s),
-                const SizedBox(height: 20),
+                const SizedBox(height: 24),
                 Expanded(
                   child: SingleChildScrollView(
-                    child: _otpStep ? _buildOtpView(accent) : _buildPhoneView(isDriver, accent),
+                    child: _otpStep
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 80,
+                                  height: 80,
+                                  decoration: BoxDecoration(
+                                    color: _accent.withValues(alpha: 0.12),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(Icons.verified_user_rounded, size: 42, color: _accent),
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+                              Text(
+                                _isDriver ? 'Verify your number' : 'Verify your code 🛡️',
+                                style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: AppTheme.textDark),
+                              ),
+                              const SizedBox(height: 6),
+                              RichText(
+                                text: TextSpan(
+                                  style: const TextStyle(fontSize: 14, color: AppTheme.textMuted),
+                                  children: [
+                                    const TextSpan(text: 'Enter the 6-digit OTP sent to your WhatsApp '),
+                                    TextSpan(text: masked, style: TextStyle(fontWeight: FontWeight.w900, color: _accent)),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              const Text('ONE-TIME PASSCODE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                              const SizedBox(height: 10),
+                              _buildOtpBoxes(),
+                              if (_devOtp != null) ...[
+                                const SizedBox(height: 14),
+                                FigmaInfoBanner(
+                                  icon: Icons.info_outline,
+                                  background: AppTheme.warningBg,
+                                  text: 'टेस्ट OTP कोड: $_devOtp',
+                                ),
+                              ],
+                              const SizedBox(height: 20),
+                              Center(
+                                child: _resendSec > 0
+                                    ? Text('Resend OTP in ${_resendSec}s', style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w700))
+                                    : TextButton(
+                                        onPressed: _loading ? null : _sendOtp,
+                                        child: Text("Didn't receive the code? Resend code", style: TextStyle(fontSize: 13.5, color: _accent, fontWeight: FontWeight.w800)),
+                                      ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (_isDriver)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: _orange.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: _orange.withValues(alpha: 0.4)),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.directions_car_rounded, size: 16, color: _orange),
+                                      SizedBox(width: 6),
+                                      Text('ChaloGo Partner', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: _orange)),
+                                    ],
+                                  ),
+                                ),
+                              Text(
+                                _isDriver ? 'Enter your\nPhone Number\nto Partner' : "Let's you in 👋",
+                                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.textDark, height: 1.15, letterSpacing: -0.4),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _isDriver
+                                    ? "We'll send a 6-digit OTP on your WhatsApp to verify your number."
+                                    : "Enter your mobile number — we'll send a 6-digit OTP on WhatsApp.",
+                                style: const TextStyle(fontSize: 14, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
+                              ),
+                              const SizedBox(height: 24),
+                              LiquidGlassCard(
+                                radius: 20,
+                                opacity: 0.9,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('MOBILE NUMBER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: _phoneCtrl,
+                                      keyboardType: TextInputType.phone,
+                                      maxLength: 10,
+                                      autofocus: true,
+                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 1.0),
+                                      decoration: InputDecoration(
+                                        hintText: 'Enter 10-digit number',
+                                        counterText: '',
+                                        prefixIcon: Padding(
+                                          padding: const EdgeInsets.only(left: 14, right: 8),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Text('🇮🇳  +91', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
+                                              const SizedBox(width: 8),
+                                              Container(width: 1, height: 22, color: const Color(0xFFD5E2F2)),
+                                            ],
+                                          ),
+                                        ),
+                                        prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              const FigmaInfoBanner(
+                                icon: Icons.chat_rounded,
+                                text: 'OTP आपके WhatsApp नंबर पर आएगा। नए यूज़र से सत्यापन के बाद नाम और अन्य जानकारी पूछी जाएगी।',
+                              ),
+                            ],
+                          ),
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (_error != null) ...[
+                if (_error != null)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 10),
@@ -302,14 +409,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, fontWeight: FontWeight.w700)),
                   ),
-                ],
                 SizedBox(
                   width: double.infinity,
-                  height: 52,
+                  height: 54,
                   child: ElevatedButton(
                     onPressed: _loading ? null : (_otpStep ? _verifyOtp : _sendOtp),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: accent,
+                      backgroundColor: _accent,
                       foregroundColor: Colors.white,
                       elevation: 2,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -320,11 +426,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                _otpStep ? 'Verify & Continue' : (isDriver ? 'Proceed' : 'Get OTP'),
+                                _otpStep ? 'Verify & Continue' : 'Get OTP',
                                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                               ),
                               const SizedBox(width: 8),
-                              const Icon(Icons.arrow_forward_rounded, size: 19),
+                              const Icon(Icons.arrow_forward_rounded, size: 20),
                             ],
                           ),
                   ),
@@ -340,149 +446,6 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildPhoneView(bool isDriver, Color accent) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (isDriver)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: _orange.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _orange.withValues(alpha: 0.4)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.directions_car_rounded, size: 16, color: _orange),
-                SizedBox(width: 6),
-                Text('ChaloGo Partner', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: _orange)),
-              ],
-            ),
-          ),
-        Text(
-          isDriver ? 'Enter your Phone\nNumber to Partner' : "Let's you in 👋",
-          style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: AppTheme.textDark, height: 1.15, letterSpacing: -0.4),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          isDriver
-              ? "We'll send a 6-digit OTP to your WhatsApp to verify your number."
-              : "Enter your mobile number to continue. We'll send a 6-digit OTP on WhatsApp.",
-          style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
-        ),
-        const SizedBox(height: 22),
-        LiquidGlassCard(
-          radius: 20,
-          opacity: 0.9,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('MOBILE NUMBER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _phoneCtrl,
-                keyboardType: TextInputType.phone,
-                maxLength: 10,
-                autofocus: true,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 1.1),
-                decoration: InputDecoration(
-                  hintText: 'Enter 10-digit number',
-                  hintStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppTheme.textMuted.withValues(alpha: 0.7)),
-                  counterText: '',
-                  prefixIcon: Padding(
-                    padding: const EdgeInsets.only(left: 12, right: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('🇮🇳', style: TextStyle(fontSize: 18)),
-                        const SizedBox(width: 6),
-                        Text('+91', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: accent)),
-                        const SizedBox(width: 8),
-                        Container(width: 1, height: 22, color: const Color(0xFFD5E2F2)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              CheckboxListTile(
-                value: _termsAccepted,
-                onChanged: (v) => setState(() => _termsAccepted = v ?? true),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: accent,
-                dense: true,
-                title: const Text(
-                  'I accept ChaloGo Terms & Conditions',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        const FigmaInfoBanner(
-          icon: Icons.chat_outlined,
-          text: 'पहले नंबर डालें → WhatsApp OTP सत्यापित करें → फिर अपनी प्रोफ़ाइल जानकारी भरें।',
-        ),
-      ],
-    );
-  }
-
-  Widget _buildOtpView(Color accent) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 12),
-        Center(
-          child: Container(
-            width: 78,
-            height: 78,
-            decoration: BoxDecoration(color: accent.withValues(alpha: 0.12), shape: BoxShape.circle),
-            child: Icon(Icons.verified_user_rounded, size: 42, color: accent),
-          ),
-        ),
-        const SizedBox(height: 20),
-        const Text('Verify your number 🛡️', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppTheme.textDark)),
-        const SizedBox(height: 6),
-        RichText(
-          text: TextSpan(
-            style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted),
-            children: [
-              const TextSpan(text: 'Enter the 6-digit OTP sent on WhatsApp to '),
-              TextSpan(text: _maskedPhone, style: TextStyle(fontWeight: FontWeight.w800, color: accent)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-        const Text('ONE-TIME PASSCODE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.6)),
-        const SizedBox(height: 10),
-        _buildOtpBoxes(accent),
-        if (_infoMsg != null) ...[
-          const SizedBox(height: 14),
-          FigmaInfoBanner(
-            icon: Icons.chat_bubble_outline_rounded,
-            background: const Color(0xFFECFDF5),
-            text: _devOtp != null ? '$_infoMsg · कोड: $_devOtp' : _infoMsg!,
-          ),
-        ],
-        const SizedBox(height: 18),
-        Center(
-          child: _resendSec > 0
-              ? Text('Resend OTP in ${_resendSec}s', style: const TextStyle(fontSize: 13, color: AppTheme.textMuted, fontWeight: FontWeight.w700))
-              : TextButton(
-                  onPressed: _loading ? null : _sendOtp,
-                  child: Text("Didn't receive the code? Resend code", style: TextStyle(fontSize: 13, color: accent, fontWeight: FontWeight.w800)),
-                ),
-        ),
-      ],
     );
   }
 }

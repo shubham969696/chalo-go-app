@@ -27,8 +27,10 @@ async function sendFast2SmsOtp(phone, code) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      route: 'otp',
-      variables_values: String(code),
+      route: 'q',
+      message: `Your ChaloGo OTP is ${code}. Valid for 5 minutes. Do not share it with anyone.`,
+      language: 'english',
+      flash: 0,
       numbers: tenDigit,
     }),
   });
